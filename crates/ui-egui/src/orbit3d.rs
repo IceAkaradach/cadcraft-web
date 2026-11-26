@@ -540,7 +540,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
 
             // Render the 3D scene
             if let Ok(doc) = app.session.doc() {
-                render_3d_viewport(&painter, canvas_rect, &mut st, &doc);
+                render_3d_viewport(&painter, canvas_rect, &mut st, doc);
             }
         });
 

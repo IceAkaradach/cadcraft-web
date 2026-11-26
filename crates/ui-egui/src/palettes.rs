@@ -1206,18 +1206,18 @@ pub(crate) fn smart_blocks_section(app: &mut CadApp, ui: &mut egui::Ui) {
     }
     if let Some(b) = insert_picked {
         app.start("insert");
-        if app.session.running.as_ref().is_some_and(|r| r.id == "insert") {
-            if let Err(e) = app.session.input(cadcraft_engine::Input::Text(b)) {
-                app.session.echo(e.to_string());
-            }
+        if app.session.running.as_ref().is_some_and(|r| r.id == "insert")
+            && let Err(e) = app.session.input(cadcraft_engine::Input::Text(b))
+        {
+            app.session.echo(e.to_string());
         }
     }
     if let Some(b) = edit_picked {
         app.start("bedit");
-        if app.session.running.as_ref().is_some_and(|r| r.id == "bedit") {
-            if let Err(e) = app.session.input(cadcraft_engine::Input::Text(b)) {
-                app.session.echo(e.to_string());
-            }
+        if app.session.running.as_ref().is_some_and(|r| r.id == "bedit")
+            && let Err(e) = app.session.input(cadcraft_engine::Input::Text(b))
+        {
+            app.session.echo(e.to_string());
         }
     }
 }

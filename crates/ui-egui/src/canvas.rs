@@ -190,6 +190,10 @@ impl DeviceMode {
     }
 }
 
+/// Commands where a pen drag that starts away from the last point ends the current chain and
+/// starts a fresh one (Enter, then the command again) instead of continuing from that point.
+pub const PEN_CHAIN_COMMANDS: &[&str] = &["line", "pline", "3dpoly"];
+
 /// State for the floating touch/pen drag distance and angle keypad.
 #[derive(Clone, Debug)]
 pub struct PenDragState {
@@ -1583,15 +1587,21 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
 
     let press_origin = ui.input(|i| i.pointer.press_origin());
     let allow_touch_keypad = app.canvas.device_mode != DeviceMode::Desktop;
-    let is_intentional_drag = press_origin.zip(hover_pos).map_or(false, |(orig, hp)| orig.distance(hp) > 12.0);
+    let is_intentional_drag = press_origin.zip(hover_pos).is_some_and(|(orig, hp)| orig.distance(hp) > 12.0);
 
-    // Live measurement tag & pen_drag state while actively dragging with Apple Pencil or finger
-    let is_dragging_draw = point_prompt && inside && resp.dragged_by(egui::PointerButton::Primary) && is_intentional_drag && !is_multi_touching;
+    // Live measurement tag & pen_drag state while actively dragging with Apple Pencil or finger.
+    // Touch devices only: on the desktop a mouse drag during a point prompt is an ordinary click.
+    let is_dragging_draw =
+        allow_touch_keypad && point_prompt && inside && resp.dragged_by(egui::PointerButton::Primary) && is_intentional_drag && !is_multi_touching;
+    // Starting a fresh segment away from the last point (Enter, then the command again) only makes
+    // sense for drawing commands; for MOVE, COPY… Enter would finish the command with a
+    // displacement nobody asked for.
+    let can_restart_chain = app.session.running.as_ref().is_some_and(|r| PEN_CHAIN_COMMANDS.contains(&r.id.as_str()));
     if is_dragging_draw && let Some(hp) = hover_pos {
         let (base, needs_first_point) = match (app.session.current_prompt().and_then(|p| p.base), press_origin) {
             (Some(prev), Some(orig)) => {
                 let prev_screen = xf.to_screen(prev);
-                if prev_screen.distance(orig) < 28.0 {
+                if prev_screen.distance(orig) < 28.0 || !can_restart_chain {
                     // Touched near previous endpoint: chain continuously from previous point!
                     (prev, false)
                 } else {
@@ -1606,14 +1616,14 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         let cur_w = effective_point(app, xf.to_world(hp), &xf, ui.ctx());
         let dist = base.dist(cur_w);
         let angle = (cur_w.y - base.y).atan2(cur_w.x - base.x);
-        let prev_input = app.canvas.pen_drag.as_ref().map(|p| p.distance_input.clone()).unwrap_or_else(|| format!("{:.1}", dist));
+        // The keypad starts from the length being dragged now, not the one of the first frame.
         app.canvas.pen_drag = Some(PenDragState {
             base,
             current_point: cur_w,
             screen_pos: hp,
             distance: dist,
             angle_rad: angle,
-            distance_input: prev_input,
+            distance_input: format!("{dist:.1}"),
             is_first_digit: true,
             needs_first_point,
             is_paused: false,
@@ -1621,13 +1631,22 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
 
     // Drag-to-dimension release: PAUSE and prompt for precision keypad! (Wait for user input, DO NOT auto-commit!)
-    if allow_touch_keypad && point_prompt && inside && resp.drag_stopped_by(egui::PointerButton::Primary) && !is_multi_touching {
-        if let Some(state) = &mut app.canvas.pen_drag {
-            state.is_paused = true;
-            if let Some(hp) = hover_pos {
-                state.screen_pos = hp;
-            }
+    if allow_touch_keypad
+        && point_prompt
+        && inside
+        && resp.drag_stopped_by(egui::PointerButton::Primary)
+        && !is_multi_touching
+        && let Some(state) = &mut app.canvas.pen_drag
+    {
+        state.is_paused = true;
+        if let Some(hp) = hover_pos {
+            state.screen_pos = hp;
         }
+    }
+    // A live (unpaused) drag that ended any other way (off the canvas, a second finger, the prompt
+    // gone, the device mode changed) must not linger: it would hold the cursor and catch Enter.
+    if app.canvas.pen_drag.as_ref().is_some_and(|pd| !pd.is_paused) && !resp.dragged_by(egui::PointerButton::Primary) {
+        app.canvas.pen_drag = None;
     }
 
     let had_active_pen_drag = app.canvas.pen_drag.as_ref().is_some_and(|pd| pd.is_paused);
@@ -1777,18 +1796,20 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // that starts while objects are being selected opens a window where the button went down,
     // and letting go closes it. Drags on grips and drags while drawing are left alone.
     // Press-and-drag selection window or direct grip dragging
-    if resp.drag_started_by(egui::PointerButton::Primary) && !app.canvas.is_3d && app.canvas.touch_nav_mode == TouchNavMode::Draw && !middle_down {
-        if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
-            if rect.contains(origin) {
-                if let Some(g) = grip_at(app, &xf, Some(origin)) {
-                    // Direct touch/pencil drag on a grip: start grip edit immediately!
-                    click_grip(app, g, false);
-                } else if let Some(g) = crate::dyngrips::at(app, &xf, Some(origin)) {
-                    crate::dyngrips::click(app, g);
-                } else if app.session.pending_window.is_none() {
-                    app.canvas.drag_window = app.session.begin_window(xf.to_world(origin));
-                }
-            }
+    if resp.drag_started_by(egui::PointerButton::Primary)
+        && !app.canvas.is_3d
+        && app.canvas.touch_nav_mode == TouchNavMode::Draw
+        && !middle_down
+        && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+        && rect.contains(origin)
+    {
+        if let Some(g) = grip_at(app, &xf, Some(origin)) {
+            // Direct touch/pencil drag on a grip: start grip edit immediately!
+            click_grip(app, g, false);
+        } else if let Some(g) = crate::dyngrips::at(app, &xf, Some(origin)) {
+            crate::dyngrips::click(app, g);
+        } else if app.session.pending_window.is_none() {
+            app.canvas.drag_window = app.session.begin_window(xf.to_world(origin));
         }
     }
     if app.canvas.drag_window && resp.drag_stopped_by(egui::PointerButton::Primary) {
@@ -1894,7 +1915,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     if app.canvas.is_3d {
         let mut st = app.canvas.orbit_state.clone().unwrap_or_default();
         if let Ok(doc) = app.session.doc() {
-            crate::orbit3d::render_3d_viewport(&painter, rect, &mut st, &doc);
+            crate::orbit3d::render_3d_viewport(&painter, rect, &mut st, doc);
         }
         app.canvas.orbit_state = Some(st);
     } else if app.canvas.gpu.is_some() {
@@ -3119,36 +3140,17 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
         });
     }
 
-    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+    // Enter and Esc belong to the keypad only once it is open (paused); while dragging they go to
+    // the command line as usual.
+    if state.is_paused && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         confirm = true;
     }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if state.is_paused && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         cancel = true;
     }
 
     if confirm {
-        if let Ok(d) = state.distance_input.trim().parse::<f64>() {
-            if d > 0.0 {
-                let rad = state.angle_rad;
-                let final_point = state.base + Vec2::new(d * rad.cos(), d * rad.sin());
-                if state.needs_first_point {
-                    // If the session was chaining from a previous continuous point, end that chain cleanly first
-                    if app.session.current_prompt().and_then(|p| p.base).is_some() {
-                        let running_id = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_else(|| "line".into());
-                        let _ = app.session.input(Input::Enter);
-                        app.start(&running_id);
-                    }
-                    let _ = app.session.input(Input::Point(state.base));
-                }
-                let res = match app.canvas.snap {
-                    Some(hit) => app.session.input_snapped(hit),
-                    None => app.session.input(Input::Point(final_point)),
-                };
-                if let Err(e) = res {
-                    app.session.echo(e.to_string());
-                }
-            }
-        }
+        apply_pen_drag(app, &state);
         app.canvas.pen_drag = None;
         ui.ctx().request_repaint();
     } else if cancel {
@@ -3156,6 +3158,37 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
         ui.ctx().request_repaint();
     } else {
         app.canvas.pen_drag = Some(state);
+    }
+}
+
+/// Place the point a confirmed pen-drag keypad asks for: `distance_input` along the dragged
+/// angle from the base. The typed length wins over any object snap under the finger (the snap
+/// already shaped the angle and the default length while dragging). Nothing happens for a length
+/// that is not a finite positive number.
+pub fn apply_pen_drag(app: &mut CadApp, state: &PenDragState) {
+    let Ok(d) = state.distance_input.trim().parse::<f64>() else { return };
+    if !(d.is_finite() && d > 0.0 && state.angle_rad.is_finite()) {
+        return;
+    }
+    let rad = state.angle_rad;
+    let final_point = state.base + Vec2::new(d * rad.cos(), d * rad.sin());
+    if state.needs_first_point {
+        // A fresh segment away from the chain being drawn: end that chain first (drawing
+        // commands only; other commands never get `needs_first_point` with a base point).
+        let restart = app.session.current_prompt().and_then(|p| p.base).is_some()
+            && app.session.running.as_ref().is_some_and(|r| PEN_CHAIN_COMMANDS.contains(&r.id.as_str()));
+        if restart {
+            let running_id = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
+            let _ = app.session.input(Input::Enter);
+            app.start(&running_id);
+        }
+        if let Err(e) = app.session.input(Input::Point(state.base)) {
+            app.session.echo(e.to_string());
+            return;
+        }
+    }
+    if let Err(e) = app.session.input(Input::Point(final_point)) {
+        app.session.echo(e.to_string());
     }
 }
 
@@ -3335,7 +3368,7 @@ fn touch_prompt_pill(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let mut enter = false;
 
     // Centered at top of canvas, below the top bar
-    let w = ((msg.len() as f32 * 8.5) + 120.0).clamp(210.0, 520.0);
+    let w = ((msg.chars().count() as f32 * 8.5) + 120.0).clamp(210.0, 520.0);
     let pos = pos2((rect.center().x - w / 2.0).clamp(rect.left() + 60.0, (rect.right() - w - 10.0).max(rect.left() + 60.0)), rect.top() + 38.0);
 
     egui::Area::new(egui::Id::new("touch_prompt_pill_area")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
