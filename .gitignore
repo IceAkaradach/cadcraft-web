@@ -13,3 +13,5 @@
 .trunk-lock
 /.claude/worktrees/
 .github/
+.vercel
+.env*
