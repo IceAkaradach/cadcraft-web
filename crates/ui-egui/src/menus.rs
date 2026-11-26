@@ -43,6 +43,9 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.theme.light", "Light", &["View", "Interface Theme", "Light"], None),
     ("ui.theme.dark", "Dark", &["View", "Interface Theme", "Dark"], None),
     ("ui.theme", "Interface Theme", &[], None),
+    ("ui.device.desktop", "Desktop", &["View", "Device Mode", "Desktop"], None),
+    ("ui.device.tablet", "Tablet / iPad", &["View", "Device Mode", "Tablet / iPad"], None),
+    ("ui.device.phone", "Phone", &["View", "Device Mode", "Phone"], None),
     ("ui.saveformat.dxf", "DXF", &["File", "Default Save Format", "DXF"], None),
     ("ui.saveformat.dwg", "DWG", &["File", "Default Save Format", "DWG"], None),
     ("ui.saveformat", "Default Save Format", &[], None),
@@ -245,6 +248,12 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         "ui.toggle.menubar" => {
             toggle(&mut app.ui.in_window_menu, params);
             Ok(Value::Null)
+        }
+        "ui.device.desktop" | "ui.device.tablet" | "ui.device.phone" => {
+            let mode = crate::canvas::DeviceMode::from_id(id.trim_start_matches("ui.device."));
+            app.apply_device_mode(mode);
+            app.canvas.show_platform_picker = false;
+            Ok(json!({ "deviceMode": mode.id() }))
         }
         "ui.theme.system" | "ui.theme.light" | "ui.theme.dark" => {
             let pref = crate::theme::ThemePref::parse(id.trim_start_matches("ui.theme.")).unwrap_or_default();

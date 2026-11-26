@@ -106,11 +106,12 @@ fn desktop_drag_leaves_no_pen_drag_behind() {
     assert_eq!(lines(h.state()).len(), 1);
 }
 
-/// On a tablet, letting go pauses with the keypad showing the length actually dragged (not the
+/// With the keypad option on, letting go pauses with the keypad showing the length actually dragged (not the
 /// few pixels of the first drag frame); Enter places the segment at that length.
 #[test]
 fn tablet_keypad_starts_from_the_dragged_length() {
     let mut h = harness(DeviceMode::Tablet);
+    h.state_mut().canvas.pen_keypad_on_release = true;
     h.state_mut().start("line");
     h.run_steps(2);
     drag(&mut h, Vec2::new(10.0, 10.0), Vec2::new(40.0, 10.0));
@@ -132,7 +133,9 @@ fn typed_length_is_placed_along_the_drag() {
     app.start("line");
     let state = PenDragState {
         base: Vec2::new(0.0, 0.0),
+        base_hit: None,
         current_point: Vec2::new(7.0, 0.0),
+        end_hit: None,
         screen_pos: Pos2::ZERO,
         distance: 7.0,
         angle_rad: 0.0,
@@ -155,7 +158,9 @@ fn hostile_keypad_values_place_nothing() {
     for text in ["1e400", "NaN", "inf", "-5", "0", "", "abc"] {
         let state = PenDragState {
             base: Vec2::new(0.0, 0.0),
+            base_hit: None,
             current_point: Vec2::new(1.0, 0.0),
+            end_hit: None,
             screen_pos: Pos2::ZERO,
             distance: 1.0,
             angle_rad: 0.0,
@@ -174,6 +179,7 @@ fn hostile_keypad_values_place_nothing() {
 #[test]
 fn tablet_move_drag_never_restarts_the_command() {
     let mut h = harness(DeviceMode::Tablet);
+    h.state_mut().canvas.pen_keypad_on_release = true;
     h.state_mut().session.execute("line", &json!({"points": [[60, 60], [70, 60]]})).unwrap();
     let all = h.state().session.doc().unwrap().model.handles();
     h.state_mut().session.set_selection(all);
@@ -189,4 +195,74 @@ fn tablet_move_drag_never_restarts_the_command() {
     assert_eq!(h.state().session.running.as_ref().map(|r| r.id.as_str()), Some("move"));
     // The line hasn't moved yet.
     assert!(lines(h.state())[0].0.near(Vec2::new(60.0, 60.0), 1e-9));
+}
+
+/// The default tablet feel: lifting the pen places the stroke where it was let go, with no
+/// keypad in the way. Each stroke is its own line, starting where the pen went down: one that
+/// starts next to the previous end is NOT joined to it unless an object snap says so.
+#[test]
+fn tablet_strokes_are_independent_lines() {
+    let mut h = harness(DeviceMode::Tablet);
+    h.state_mut().start("line");
+    h.run_steps(2);
+    drag(&mut h, Vec2::new(10.0, 10.0), Vec2::new(40.0, 10.0));
+    assert!(h.state().canvas.pen_drag.is_none(), "no keypad by default");
+    // Ready for a new first point, still in LINE.
+    assert_eq!(h.state().session.running.as_ref().map(|r| r.id.as_str()), Some("line"));
+    assert!(h.state().session.current_prompt().and_then(|p| p.base).is_none(), "the stroke closed its line");
+    // Start just beside the previous end (object snaps are off in this harness).
+    drag(&mut h, Vec2::new(41.0, 11.0), Vec2::new(41.0, 30.0));
+    let got = lines(h.state());
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[0].0.near(Vec2::new(10.0, 10.0), 0.5) && got[0].1.near(Vec2::new(40.0, 10.0), 0.5), "{got:?}");
+    assert!(got[1].0.near(Vec2::new(41.0, 11.0), 0.5), "starts where the pen went down: {got:?}");
+    assert!(!got[1].0.near(got[0].1, 0.5), "not joined to the previous end: {got:?}");
+}
+
+/// With an object snap on, the user decides where a stroke attaches: both ends land exactly on
+/// the snapped points (here the ends of a line already in the drawing).
+#[test]
+fn tablet_stroke_ends_follow_the_object_snaps() {
+    let mut h = harness(DeviceMode::Tablet);
+    h.state_mut().session.execute("line", &json!({"points": [[20, 60], [60, 60]]})).unwrap();
+    h.state_mut().session.settings.osmode = cadcraft_engine::snap::mode::END;
+    h.state_mut().start("line");
+    h.run_steps(2);
+    drag(&mut h, Vec2::new(20.6, 60.5), Vec2::new(59.5, 60.6));
+    let got = lines(h.state());
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[1].0.near(Vec2::new(20.0, 60.0), 1e-9), "start snapped: {:?}", got[1]);
+    assert!(got[1].1.near(Vec2::new(60.0, 60.0), 1e-9), "end snapped: {:?}", got[1]);
+}
+
+/// Every symbol the touch interface shows exists in the fonts the web build ships (egui's own
+/// plus Noto Sans Thai); a missing one draws as an empty box on an iPad.
+#[test]
+fn touch_ui_symbols_render_in_the_web_fonts() {
+    let ctx = egui::Context::default();
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert("thai-ui".into(), std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../src/NotoSansThai.ttf"))));
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.get_mut(&family).unwrap().push("thai-ui".into());
+    }
+    ctx.set_fonts(fonts);
+    let mut out = ctx.run_ui(Default::default(), |_| {});
+    out.textures_delta.clear();
+    // Symbols inside string literals of the touch / tablet interface.
+    let mut wanted = std::collections::BTreeSet::new();
+    for src in [include_str!("../src/canvas.rs"), include_str!("../src/chrome.rs")] {
+        for line in src.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            for (i, lit) in line.split('"').enumerate() {
+                if i % 2 == 1 {
+                    wanted.extend(lit.chars().filter(|c| !c.is_ascii() && !('\u{0E00}'..='\u{0E7F}').contains(c)));
+                }
+            }
+        }
+    }
+    ctx.fonts_mut(|view| {
+        let mut font = view.fonts.font(&egui::FontFamily::Proportional);
+        let have = font.characters();
+        let missing: String = wanted.iter().filter(|c| !have.contains_key(c)).collect();
+        assert!(missing.is_empty(), "no glyph for {missing:?}");
+    });
 }

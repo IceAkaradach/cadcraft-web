@@ -620,7 +620,7 @@ fn korean_representative_translations_remain_available() {
         ("", "Properties", "특성"),
         ("", "Degree", "도 기호"),
         ("", "Style: Standard", "스타일: Standard"),
-        ("", "WCS ⌄", "WCS 선택"),
+        ("", "WCS ⏷", "WCS 선택"),
         ("@plural", "{n} contributor", "기여자 {n}명"),
         ("@plural", "{n} commit", "커밋 {n}개"),
     ] {

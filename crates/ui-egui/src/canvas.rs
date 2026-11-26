@@ -136,6 +136,9 @@ pub struct CanvasState {
     pub touch_nav_mode: TouchNavMode,
     /// Floating pen/touch drag dimension input popup state.
     pub pen_drag: Option<PenDragState>,
+    /// Touch: pause for the dimension keypad when the pen lifts, instead of placing the point
+    /// where it was let go.
+    pub pen_keypad_on_release: bool,
     /// Device experience mode (Phone, Tablet, Desktop).
     pub device_mode: DeviceMode,
     /// Whether to show the device mode selection modal.
@@ -190,15 +193,19 @@ impl DeviceMode {
     }
 }
 
-/// Commands where a pen drag that starts away from the last point ends the current chain and
-/// starts a fresh one (Enter, then the command again) instead of continuing from that point.
+/// Drawing commands where each pen stroke is an object of its own: it starts where the pen goes
+/// down, and the command is ready for a new first point after it.
 pub const PEN_CHAIN_COMMANDS: &[&str] = &["line", "pline", "3dpoly"];
 
 /// State for the floating touch/pen drag distance and angle keypad.
 #[derive(Clone, Debug)]
 pub struct PenDragState {
     pub base: Vec2,
+    /// The object snap the stroke started on (a fresh stroke only).
+    pub base_hit: Option<cadcraft_engine::snap::SnapHit>,
     pub current_point: Vec2,
+    /// The object snap under the pen now.
+    pub end_hit: Option<cadcraft_engine::snap::SnapHit>,
     pub screen_pos: Pos2,
     pub distance: f64,
     pub angle_rad: f64,
@@ -1593,25 +1600,28 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // Touch devices only: on the desktop a mouse drag during a point prompt is an ordinary click.
     let is_dragging_draw =
         allow_touch_keypad && point_prompt && inside && resp.dragged_by(egui::PointerButton::Primary) && is_intentional_drag && !is_multi_touching;
-    // Starting a fresh segment away from the last point (Enter, then the command again) only makes
-    // sense for drawing commands; for MOVE, COPY… Enter would finish the command with a
-    // displacement nobody asked for.
-    let can_restart_chain = app.session.running.as_ref().is_some_and(|r| PEN_CHAIN_COMMANDS.contains(&r.id.as_str()));
+    // In drawing commands (LINE, PLINE, 3DPOLY) every stroke is its own object, starting where the
+    // pen goes down: it lands on an existing end, midpoint, centre… only through the object snaps
+    // the user has turned on, never by being joined to the previous stroke behind their back. Other
+    // commands (MOVE, COPY…) keep measuring from their base point.
+    let strokes_are_objects = app.session.running.as_ref().is_some_and(|r| PEN_CHAIN_COMMANDS.contains(&r.id.as_str()));
     if is_dragging_draw && let Some(hp) = hover_pos {
-        let (base, needs_first_point) = match (app.session.current_prompt().and_then(|p| p.base), press_origin) {
-            (Some(prev), Some(orig)) => {
-                let prev_screen = xf.to_screen(prev);
-                if prev_screen.distance(orig) < 28.0 || !can_restart_chain {
-                    // Touched near previous endpoint: chain continuously from previous point!
-                    (prev, false)
-                } else {
-                    // Touched away from previous endpoint: start a FRESH new line from touch origin!
-                    (xf.to_world(orig), true)
+        // The start of a stroke is decided once, when it begins, and kept while it moves.
+        let (base, base_hit, needs_first_point) = match app.canvas.pen_drag.as_ref().filter(|pd| !pd.is_paused) {
+            Some(pd) => (pd.base, pd.base_hit, pd.needs_first_point),
+            None => {
+                // Where the pen went down, snapped as a tap there would be.
+                let fresh_start = |app: &mut CadApp, at: Pos2| {
+                    let p = effective_point(app, xf.to_world(at), &xf, ui.ctx());
+                    (p, app.canvas.snap, true)
+                };
+                match (app.session.current_prompt().and_then(|p| p.base), press_origin) {
+                    (Some(prev), _) if !strokes_are_objects => (prev, None, false),
+                    (_, Some(orig)) => fresh_start(app, orig),
+                    (Some(prev), None) => (prev, None, false),
+                    (None, None) => fresh_start(app, hp),
                 }
             }
-            (Some(prev), None) => (prev, false),
-            (None, Some(orig)) => (xf.to_world(orig), true),
-            (None, None) => (xf.to_world(hp), true),
         };
         let cur_w = effective_point(app, xf.to_world(hp), &xf, ui.ctx());
         let dist = base.dist(cur_w);
@@ -1619,7 +1629,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         // The keypad starts from the length being dragged now, not the one of the first frame.
         app.canvas.pen_drag = Some(PenDragState {
             base,
+            base_hit,
             current_point: cur_w,
+            end_hit: app.canvas.snap,
             screen_pos: hp,
             distance: dist,
             angle_rad: angle,
@@ -1630,7 +1642,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         });
     }
 
-    // Drag-to-dimension release: PAUSE and prompt for precision keypad! (Wait for user input, DO NOT auto-commit!)
+    // Lifting the pen: place the point where it was let go (snapped). With the keypad option on,
+    // pause for a typed length instead.
+    let mut pen_committed = false;
     if allow_touch_keypad
         && point_prompt
         && inside
@@ -1638,9 +1652,16 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         && !is_multi_touching
         && let Some(state) = &mut app.canvas.pen_drag
     {
-        state.is_paused = true;
-        if let Some(hp) = hover_pos {
-            state.screen_pos = hp;
+        if app.canvas.pen_keypad_on_release || state.is_paused {
+            state.is_paused = true;
+            if let Some(hp) = hover_pos {
+                state.screen_pos = hp;
+            }
+        } else {
+            let state = state.clone();
+            app.canvas.pen_drag = None;
+            commit_pen_drag(app, &state, PenCommit::AsDrawn);
+            pen_committed = true;
         }
     }
     // A live (unpaused) drag that ended any other way (off the canvas, a second finger, the prompt
@@ -1650,8 +1671,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
 
     let had_active_pen_drag = app.canvas.pen_drag.as_ref().is_some_and(|pd| pd.is_paused);
-    let drag_clicked =
-        point_prompt && resp.drag_stopped_by(egui::PointerButton::Primary) && (!had_active_pen_drag || !allow_touch_keypad) && !is_multi_touching;
+    let drag_clicked = point_prompt
+        && resp.drag_stopped_by(egui::PointerButton::Primary)
+        && (!had_active_pen_drag || !allow_touch_keypad)
+        && !is_multi_touching
+        && !pen_committed;
     let pressed_primary = (pressed_primary || drag_clicked || resp.clicked_by(egui::PointerButton::Primary)) && !is_multi_touching;
     if point_prompt && inside && pressed_primary && !middle_down && app.cmd.options.is_none() && app.cmd.buffer.is_empty() {
         let releases: Vec<egui::Pos2> = ui.input(|i| {
@@ -2855,7 +2879,7 @@ fn viewport_navigation_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                 }
 
                 // 6. Toggle ToolSets Drawer
-                let tools_btn = egui::Button::new(RichText::new("▦").font(egui::FontId::proportional(14.0)).color(if app.ui.show_toolsets {
+                let tools_btn = egui::Button::new(RichText::new("☰").font(egui::FontId::proportional(14.0)).color(if app.ui.show_toolsets {
                     Color32::from_rgb(0, 190, 120)
                 } else {
                     t.text_dim
@@ -2904,6 +2928,9 @@ fn viewport_navigation_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
 
 fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
     let Some(mut state) = app.canvas.pen_drag.clone() else { return };
+    // Lengths read in the drawing's own units (LUNITS/LUPREC), like the rest of the interface.
+    let (lu, lp) = app.session.doc().map(|d| (d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4))).unwrap_or((2, 4));
+    let len_text = |v: f64| cadcraft_engine::units::format_distance(v, lu, lp);
     let mut confirm = false;
     let mut cancel = false;
 
@@ -2941,7 +2968,7 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                 .corner_radius(egui::CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
-                    let text = format!("📏 {:.1} mm  ∠ {:.0}°", state.distance, state.angle_rad.to_degrees());
+                    let text = format!("📏 {}   {:.0}°", len_text(state.distance), state.angle_rad.to_degrees());
                     let tag_lbl = egui::Label::new(RichText::new(text).font(egui::FontId::proportional(12.0)).strong().color(Color32::WHITE))
                         .sense(egui::Sense::click());
                     if ui.add(tag_lbl).on_hover_text("แตะเพื่อหยุดและใส่ตัวเลขขนาด (Tap to enter dimension)").clicked()
@@ -2966,7 +2993,7 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
                         ui.label(
-                            RichText::new(format!("📏 {:.1}", state.distance))
+                            RichText::new(format!("📏 {}", len_text(state.distance)))
                                 .font(egui::FontId::proportional(12.5))
                                 .strong()
                                 .color(Color32::from_rgb(0, 210, 255)),
@@ -2989,7 +3016,7 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                         }
 
                         let pause_btn =
-                            egui::Button::new(RichText::new("✏️ กำหนดขนาด").font(egui::FontId::proportional(11.5)).strong().color(Color32::WHITE))
+                            egui::Button::new(RichText::new("✏ กำหนดขนาด").font(egui::FontId::proportional(11.5)).strong().color(Color32::WHITE))
                                 .fill(Color32::from_rgb(0, 100, 190))
                                 .corner_radius(egui::CornerRadius::same(6))
                                 .min_size(vec2(76.0, 24.0));
@@ -3004,8 +3031,12 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
         // --- WHEN PAUSED (หยุดเพื่อใส่ค่าตัวเลข) ---
         let popup_w = 260.0;
         let popup_h = 280.0;
-        let px = (state.screen_pos.x + 12.0).min(rect.right() - popup_w - 12.0).max(rect.left() + 12.0);
-        let py = (state.screen_pos.y - 140.0).min(rect.bottom() - popup_h - 48.0).max(rect.top() + 45.0);
+        // Docked at the side of the canvas away from the stroke, so the line and its end stay in
+        // view (and the hand that holds the pencil doesn't cover the keys).
+        let p1 = xf.to_screen(state.current_point);
+        let px = if p1.x > rect.center().x { rect.left() + 72.0 } else { rect.right() - popup_w - 16.0 };
+        let px = px.clamp(rect.left() + 12.0, (rect.right() - popup_w - 12.0).max(rect.left() + 12.0));
+        let py = (rect.center().y - popup_h / 2.0).clamp(rect.top() + 45.0, (rect.bottom() - popup_h - 56.0).max(rect.top() + 45.0));
         let popup_pos = pos2(px, py);
 
         egui::Area::new(egui::Id::new("pen_drag_keypad_area")).order(egui::Order::Foreground).fixed_pos(popup_pos).show(ui.ctx(), |ui| {
@@ -3028,12 +3059,12 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                                     .color(Color32::from_rgb(0, 210, 255)),
                             );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button(RichText::new("✕").size(12.0).color(Color32::GRAY)).clicked() {
+                                if ui.button(RichText::new("✖").size(12.0).color(Color32::GRAY)).clicked() {
                                     cancel = true;
                                 }
                                 let deg = (state.angle_rad.to_degrees() * 10.0).round() / 10.0;
                                 ui.label(
-                                    RichText::new(format!("∠ {deg}°")).font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 190, 0)),
+                                    RichText::new(format!("{deg}°")).font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 190, 0)),
                                 );
                             });
                         });
@@ -3052,7 +3083,7 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                                 ui.label(RichText::new(display_str).font(egui::FontId::monospace(15.0)).strong().color(Color32::WHITE));
                             });
 
-                            let del_btn = egui::Button::new(RichText::new("⌫").font(egui::FontId::proportional(13.0)))
+                            let del_btn = egui::Button::new(RichText::new("⬅").font(egui::FontId::proportional(13.0)))
                                 .fill(Color32::from_rgb(50, 30, 35))
                                 .corner_radius(egui::CornerRadius::same(6))
                                 .min_size(vec2(28.0, 26.0));
@@ -3115,7 +3146,7 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                         // Action buttons: Confirm and Cancel
                         ui.horizontal(|ui| {
                             let ok_btn = egui::Button::new(
-                                RichText::new("↵ ตกลง / วางเส้น").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE),
+                                RichText::new("✔ ตกลง / วางเส้น").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE),
                             )
                             .fill(Color32::from_rgb(0, 140, 75))
                             .corner_radius(egui::CornerRadius::same(6))
@@ -3126,7 +3157,7 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                             }
 
                             let esc_btn =
-                                egui::Button::new(RichText::new("✕").font(egui::FontId::proportional(13.0)).color(Color32::from_rgb(255, 140, 140)))
+                                egui::Button::new(RichText::new("✖").font(egui::FontId::proportional(13.0)).color(Color32::from_rgb(255, 140, 140)))
                                     .fill(Color32::from_rgb(60, 25, 30))
                                     .corner_radius(egui::CornerRadius::same(6))
                                     .min_size(vec2(38.0, 32.0));
@@ -3161,35 +3192,70 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
     }
 }
 
-/// Place the point a confirmed pen-drag keypad asks for: `distance_input` along the dragged
-/// angle from the base. The typed length wins over any object snap under the finger (the snap
-/// already shaped the angle and the default length while dragging). Nothing happens for a length
-/// that is not a finite positive number.
-pub fn apply_pen_drag(app: &mut CadApp, state: &PenDragState) {
-    let Ok(d) = state.distance_input.trim().parse::<f64>() else { return };
-    if !(d.is_finite() && d > 0.0 && state.angle_rad.is_finite()) {
-        return;
-    }
-    let rad = state.angle_rad;
-    let final_point = state.base + Vec2::new(d * rad.cos(), d * rad.sin());
-    if state.needs_first_point {
-        // A fresh segment away from the chain being drawn: end that chain first (drawing
-        // commands only; other commands never get `needs_first_point` with a base point).
-        let restart = app.session.current_prompt().and_then(|p| p.base).is_some()
-            && app.session.running.as_ref().is_some_and(|r| PEN_CHAIN_COMMANDS.contains(&r.id.as_str()));
-        if restart {
-            let running_id = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
-            let _ = app.session.input(Input::Enter);
-            app.start(&running_id);
+/// How a finished pen stroke places its end point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PenCommit {
+    /// Where the pen was let go, on the object snap under it if any.
+    AsDrawn,
+    /// The keypad's `distance_input` along the dragged angle (the typed length wins over snaps;
+    /// they already shaped the angle while dragging).
+    Typed,
+}
+
+/// Place a finished pen stroke: its start point when it began a fresh object (ending whatever
+/// the drawing command had pending first), then its end point. In LINE/PLINE/3DPOLY the command
+/// is then restarted, so the next stroke or tap starts a new object instead of joining this one.
+/// Nothing happens for a typed length that is not a finite positive number.
+pub fn commit_pen_drag(app: &mut CadApp, state: &PenDragState, how: PenCommit) {
+    let end = match how {
+        PenCommit::AsDrawn => None,
+        PenCommit::Typed => {
+            let Ok(d) = state.distance_input.trim().parse::<f64>() else { return };
+            if !(d.is_finite() && d > 0.0 && state.angle_rad.is_finite()) {
+                return;
+            }
+            let rad = state.angle_rad;
+            Some(state.base + Vec2::new(d * rad.cos(), d * rad.sin()))
         }
-        if let Err(e) = app.session.input(Input::Point(state.base)) {
+    };
+    let chain_id = app.session.running.as_ref().map(|r| r.id.clone()).filter(|id| PEN_CHAIN_COMMANDS.contains(&id.as_str()));
+    if state.needs_first_point {
+        if let Some(id) = &chain_id
+            && app.session.current_prompt().and_then(|p| p.base).is_some()
+        {
+            let _ = app.session.input(Input::Enter);
+            app.start(id);
+        }
+        let first = match state.base_hit {
+            Some(hit) => app.session.input_snapped(hit),
+            None => app.session.input(Input::Point(state.base)),
+        };
+        if let Err(e) = first {
             app.session.echo(e.to_string());
             return;
         }
     }
-    if let Err(e) = app.session.input(Input::Point(final_point)) {
+    let result = match (end, state.end_hit) {
+        (Some(p), _) => app.session.input(Input::Point(p)),
+        (None, Some(hit)) => app.session.input_snapped(hit),
+        (None, None) => app.session.input(Input::Point(state.current_point)),
+    };
+    if let Err(e) = result {
         app.session.echo(e.to_string());
+        return;
     }
+    // The stroke is a whole object: close it and stay in the tool for the next one.
+    if let Some(id) = chain_id
+        && app.session.running.as_ref().is_some_and(|r| r.id == id)
+    {
+        let _ = app.session.input(Input::Enter);
+        app.start(&id);
+    }
+}
+
+/// The keypad's confirm: [`commit_pen_drag`] with the typed length.
+pub fn apply_pen_drag(app: &mut CadApp, state: &PenDragState) {
+    commit_pen_drag(app, state, PenCommit::Typed);
 }
 
 fn mobile_bottom_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -3212,7 +3278,7 @@ fn mobile_bottom_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                 // 1. Pan / Draw Toggle
                 let is_pan = app.canvas.touch_nav_mode == TouchNavMode::Pan;
                 let (pan_label, pan_icon) =
-                    if is_pan { ("✋ Pan", Color32::from_rgb(0, 190, 255)) } else { ("✏️ Draw", Color32::from_rgb(0, 230, 140)) };
+                    if is_pan { ("✋ Pan", Color32::from_rgb(0, 190, 255)) } else { ("✏ Draw", Color32::from_rgb(0, 230, 140)) };
                 let pan_btn = egui::Button::new(RichText::new(pan_label).font(egui::FontId::proportional(12.5)).strong().color(pan_icon))
                     .min_size(vec2(btn_w, btn_h))
                     .fill(if is_pan { Color32::from_rgb(18, 45, 75) } else { Color32::from_rgb(18, 55, 40) });
@@ -3241,7 +3307,7 @@ fn mobile_bottom_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
 
                 // 4. Tools Sheet
                 let is_sheet_open = app.canvas.show_mobile_tools_sheet;
-                let tools_btn = egui::Button::new(RichText::new("▦ Tools").font(egui::FontId::proportional(12.5)).strong().color(if is_sheet_open {
+                let tools_btn = egui::Button::new(RichText::new("☰ Tools").font(egui::FontId::proportional(12.5)).strong().color(if is_sheet_open {
                     Color32::from_rgb(0, 200, 255)
                 } else {
                     Color32::WHITE
@@ -3278,7 +3344,7 @@ fn mobile_tools_sheet(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                             RichText::new("เครื่องมือเขียนแบบ (Mobile CAD Tools)").font(egui::FontId::proportional(14.0)).strong().color(Color32::WHITE),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(RichText::new("✕ ปิด").size(12.0).color(t.text_dim)).clicked() {
+                            if ui.button(RichText::new("✖ ปิด").size(12.0).color(t.text_dim)).clicked() {
                                 app.canvas.show_mobile_tools_sheet = false;
                             }
                         });
@@ -3291,10 +3357,10 @@ fn mobile_tools_sheet(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                         ui.label(RichText::new("วาดรูปทรง (Draw)").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(0, 190, 255)));
                         let draw_tools = [
                             ("📏 Line", "line", "เส้นตรง (Line)"),
-                            ("〰️ Pline", "pline", "โพลีไลน์ (Polyline)"),
+                            ("〰 Pline", "pline", "โพลีไลน์ (Polyline)"),
                             ("⭕ Circle", "circle", "วงกลม (Circle)"),
-                            ("▭ Rect", "rectang", "สี่เหลี่ยม (Rectangle)"),
-                            ("⌒ Arc", "arc", "ส่วนโค้ง (Arc)"),
+                            ("⬜ Rect", "rectang", "สี่เหลี่ยม (Rectangle)"),
+                            ("⟲ Arc", "arc", "ส่วนโค้ง (Arc)"),
                         ];
                         ui.horizontal_wrapped(|ui| {
                             for (label, cmd, tip) in draw_tools {
@@ -3313,11 +3379,11 @@ fn mobile_tools_sheet(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                             RichText::new("แก้ไข & ดัดแปลง (Modify)").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 180, 0)),
                         );
                         let mod_tools = [
-                            ("✂️ Trim", "trim", "ตัดเส้น (Trim)"),
+                            ("✂ Trim", "trim", "ตัดเส้น (Trim)"),
                             ("🗑 Erase", "erase", "ลบวัตถุ (Erase)"),
-                            ("↔️ Offset", "offset", "สร้างเส้นขนาน (Offset)"),
-                            ("✥ Move", "move", "ย้ายวัตถุ (Move)"),
-                            ("❐ Copy", "copy", "คัดลอก (Copy)"),
+                            ("↔ Offset", "offset", "สร้างเส้นขนาน (Offset)"),
+                            ("✚ Move", "move", "ย้ายวัตถุ (Move)"),
+                            ("⎘ Copy", "copy", "คัดลอก (Copy)"),
                         ];
                         ui.horizontal_wrapped(|ui| {
                             for (label, cmd, tip) in mod_tools {
@@ -3338,9 +3404,9 @@ fn mobile_tools_sheet(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                         );
                         let other_tools = [
                             ("📐 Dim", "dimlinear", "บอกขนาดเชิงเส้น (Dimension)"),
-                            ("🅰️ Text", "text", "เขียนตัวหนังสือ (Text)"),
+                            ("🅰 Text", "text", "เขียนตัวหนังสือ (Text)"),
                             ("📑 Layers", "layer", "ตัวจัดการเลเยอร์ (Layers)"),
-                            ("↶ Cancel", "cancel", "ยกเลิกคำสั่ง (Esc)"),
+                            ("✖ Cancel", "cancel", "ยกเลิกคำสั่ง (Esc)"),
                         ];
                         ui.horizontal_wrapped(|ui| {
                             for (label, cmd, tip) in other_tools {
@@ -3385,7 +3451,7 @@ fn touch_prompt_pill(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let cancel_btn =
-                            egui::Button::new(RichText::new("✕").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 140, 140)))
+                            egui::Button::new(RichText::new("✖").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 140, 140)))
                                 .fill(Color32::from_rgb(60, 20, 25))
                                 .corner_radius(egui::CornerRadius::same(8))
                                 .min_size(vec2(24.0, 22.0));
@@ -3396,7 +3462,7 @@ fn touch_prompt_pill(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
 
                         if prompt.base.is_some() {
                             let done_btn =
-                                egui::Button::new(RichText::new("↵ เสร็จ").font(egui::FontId::proportional(11.5)).strong().color(Color32::WHITE))
+                                egui::Button::new(RichText::new("✔ เสร็จ").font(egui::FontId::proportional(11.5)).strong().color(Color32::WHITE))
                                     .fill(Color32::from_rgb(0, 130, 70))
                                     .corner_radius(egui::CornerRadius::same(8))
                                     .min_size(vec2(48.0, 22.0));
@@ -3434,7 +3500,7 @@ fn tablet_pencil_palette(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
 
                     // Header / Pen badge
-                    ui.label(RichText::new("✏️").font(egui::FontId::proportional(14.0)).color(Color32::from_rgb(0, 210, 255)));
+                    ui.label(RichText::new("✏").font(egui::FontId::proportional(14.0)).color(Color32::from_rgb(0, 210, 255)));
                     ui.add_space(2.0);
 
                     let is_prompting = app.session.prompting();
@@ -3488,10 +3554,10 @@ fn tablet_pencil_palette(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     // 4. Drawing Tools
                     let pencil_tools = [
                         ("📏", "line", "เส้นตรง (Line)"),
-                        ("〰️", "pline", "โพลีไลน์ (Polyline)"),
+                        ("〰", "pline", "โพลีไลน์ (Polyline)"),
                         ("⭕", "circle", "วงกลม (Circle)"),
-                        ("▭", "rectang", "สี่เหลี่ยม (Rectangle)"),
-                        ("✂️", "trim", "ตัดเส้น (Trim)"),
+                        ("⬜", "rectang", "สี่เหลี่ยม (Rectangle)"),
+                        ("✂", "trim", "ตัดเส้น (Trim)"),
                         ("🗑", "erase", "ลบวัตถุ (Erase)"),
                         ("📐", "dimlinear", "บอกขนาด (Dimension)"),
                     ];
@@ -3518,9 +3584,29 @@ fn tablet_pencil_palette(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     ui.add_space(2.0);
                     ui.separator();
 
+                    // Keypad after each stroke (exact lengths) or place where the pen lifts.
+                    let keypad_on = app.canvas.pen_keypad_on_release;
+                    let keypad_btn = egui::Button::new(RichText::new("⌨").font(egui::FontId::proportional(15.0)).color(if keypad_on {
+                        Color32::WHITE
+                    } else {
+                        t.text_dim
+                    }))
+                    .min_size(vec2(38.0, 34.0))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .stroke(if keypad_on { Stroke::new(1.2, Color32::from_rgb(255, 190, 0)) } else { Stroke::NONE })
+                    .fill(if keypad_on { Color32::from_rgb(120, 80, 0) } else { Color32::from_white_alpha(15) });
+                    let keypad_tip = if keypad_on {
+                        "ใส่ขนาดหลังลาก: เปิด — ยกปากกาแล้วพิมพ์ความยาว (Keypad after stroke: on)"
+                    } else {
+                        "ใส่ขนาดหลังลาก: ปิด — ยกปากกาแล้ววางเส้นทันที (Keypad after stroke: off)"
+                    };
+                    if ui.add(keypad_btn).on_hover_text(keypad_tip).clicked() {
+                        app.canvas.pen_keypad_on_release = !keypad_on;
+                    }
+
                     // All Tools Drawer Toggle
                     let is_drawer_open = app.canvas.show_tablet_tools_drawer;
-                    let all_btn = egui::Button::new(RichText::new("▦").font(egui::FontId::proportional(15.0)).color(if is_drawer_open {
+                    let all_btn = egui::Button::new(RichText::new("☰").font(egui::FontId::proportional(15.0)).color(if is_drawer_open {
                         Color32::from_rgb(0, 220, 150)
                     } else {
                         t.text_dim
@@ -3562,9 +3648,9 @@ fn tablet_osnap_chips(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     let snap_chips = [
                         ("🎯 END", mode::END, "ปลายเส้น (Endpoint)"),
                         ("⌖ MID", mode::MID, "กึ่งกลาง (Midpoint)"),
-                        ("⊙ CEN", mode::CEN, "จุดศูนย์กลาง (Center)"),
-                        ("✕ INT", mode::INT, "จุดตัด (Intersection)"),
-                        ("⟂ PERP", mode::PER, "ตั้งฉาก (Perpendicular)"),
+                        ("◎ CEN", mode::CEN, "จุดศูนย์กลาง (Center)"),
+                        ("✖ INT", mode::INT, "จุดตัด (Intersection)"),
+                        ("⬆ PERP", mode::PER, "ตั้งฉาก (Perpendicular)"),
                     ];
 
                     for (label, bit, tip) in snap_chips {
@@ -3627,7 +3713,7 @@ fn tablet_tools_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("เครื่องมือเขียนแบบ (Tool Sets)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
+                            if ui.button(RichText::new("✖").size(13.0).color(t.text_dim)).clicked() {
                                 app.canvas.show_tablet_tools_drawer = false;
                             }
                         });
@@ -3660,7 +3746,7 @@ fn tablet_layers_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("จัดการเลเยอร์ (Layer Manager)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
+                            if ui.button(RichText::new("✖").size(13.0).color(t.text_dim)).clicked() {
                                 app.canvas.show_tablet_layers_drawer = false;
                             }
                         });
@@ -3693,7 +3779,7 @@ fn tablet_props_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("คุณสมบัติวัตถุ (Properties)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
+                            if ui.button(RichText::new("✖").size(13.0).color(t.text_dim)).clicked() {
                                 app.canvas.show_tablet_props_drawer = false;
                             }
                         });
@@ -3715,7 +3801,7 @@ fn draw_viewcube(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     // WCS pill.
     let pill = Rect::from_center_size(c + vec2(0.0, ring + 26.0), vec2(56.0, 16.0));
     p.rect_filled(pill, 8.0, Color32::from_rgb(0x48, 0x50, 0x5c));
-    p.text(pill.center(), egui::Align2::CENTER_CENTER, crate::tl!("WCS ⌄"), crate::theme::small(), Tokens::DARK.canvas_ink);
+    p.text(pill.center(), egui::Align2::CENTER_CENTER, crate::tl!("WCS ⏷"), crate::theme::small(), Tokens::DARK.canvas_ink);
 }
 
 /// A click on grip `g` (idle): Shift+click makes it hot or cold again; a plain click starts
@@ -3835,7 +3921,7 @@ pub fn platform_card_selector(app: &mut CadApp, ui: &mut egui::Ui) {
                     ui.add_space(24.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let back_btn = egui::Button::new(
-                            RichText::new("✕ Back to Workspace (กลับไปหน้าเขียนแบบ)")
+                            RichText::new("✖ Back to Workspace (กลับไปหน้าเขียนแบบ)")
                                 .size(13.0)
                                 .color(Color32::WHITE),
                         )
@@ -3890,7 +3976,7 @@ pub fn platform_card_selector(app: &mut CadApp, ui: &mut egui::Ui) {
                         "• Touch Keypad: ลากเส้นแล้วปล่อยเพื่อเปิดแป้นกรอกระยะลอยตัว",
                         "• Compact Action Bar: แถบเครื่องมือแนวนอนลอยตัว ไม่บังแบบ",
                     ],
-                    "Select Phone Mode →",
+                    "Select Phone Mode ▶",
                 ),
                 (
                     DeviceMode::Tablet,
@@ -3907,7 +3993,7 @@ pub fn platform_card_selector(app: &mut CadApp, ui: &mut egui::Ui) {
                         "• 2-Finger Gestures: แพนและซูมด้วย 2 นิ้ว พร้อมเขียนด้วยปากกา",
                         "• Collapsible Drawers: ถาดเครื่องมือด้านข้าง พับเก็บได้ดั่งใจ",
                     ],
-                    "Select Tablet Mode →",
+                    "Select Tablet Mode ▶",
                 ),
                 (
                     DeviceMode::Desktop,
@@ -3924,7 +4010,7 @@ pub fn platform_card_selector(app: &mut CadApp, ui: &mut egui::Ui) {
                         "• Scroll Wheel Zoom: ซูมด้วยล้อเมาส์ และแพนด้วยคลิกปุ่มกลาง",
                         "• Full Command Line: Typed CAD commands & คีย์ลัดเต็มระบบ",
                     ],
-                    "Select Desktop Mode →",
+                    "Select Desktop Mode ▶",
                 ),
             ];
 

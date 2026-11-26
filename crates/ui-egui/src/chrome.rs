@@ -192,9 +192,9 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
             } else {
                 match app.canvas.device_mode {
-                    crate::canvas::DeviceMode::Phone => "📱 Phone ▾",
-                    crate::canvas::DeviceMode::Tablet => "📟 Tablet ▾",
-                    crate::canvas::DeviceMode::Desktop => "💻 Desktop ▾",
+                    crate::canvas::DeviceMode::Phone => "📱 Phone ⏷",
+                    crate::canvas::DeviceMode::Tablet => "📟 Tablet ⏷",
+                    crate::canvas::DeviceMode::Desktop => "💻 Desktop ⏷",
                 }
             };
             let galley = ui.painter().layout_no_wrap(mode_text.into(), egui::FontId::proportional(11.5), t.text);
@@ -230,7 +230,7 @@ pub fn mobile_top_header(app: &mut CadApp, ui: &mut egui::Ui) {
             ui.painter().rect_filled(mode_rect, 4.0, Color32::from_white_alpha(20));
         }
         ui.painter().rect_stroke(mode_rect, 4.0, Stroke::new(1.0, Color32::from_rgb(0, 180, 255)), egui::StrokeKind::Inside);
-        let mode_galley = ui.painter().layout_no_wrap("📱 Phone ▾".into(), egui::FontId::proportional(11.5), Color32::from_rgb(180, 230, 255));
+        let mode_galley = ui.painter().layout_no_wrap("📱 Phone ⏷".into(), egui::FontId::proportional(11.5), Color32::from_rgb(180, 230, 255));
         ui.painter().galley(
             pos2(mode_rect.center().x - mode_galley.size().x / 2.0, mode_rect.center().y - mode_galley.size().y / 2.0),
             mode_galley,
@@ -308,7 +308,7 @@ pub fn tablet_top_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             ui.painter().rect_filled(mode_rect, 4.0, Color32::from_rgb(18, 36, 60));
         }
         ui.painter().rect_stroke(mode_rect, 4.0, Stroke::new(1.2, Color32::from_rgb(0, 160, 255)), egui::StrokeKind::Inside);
-        let mode_galley = ui.painter().layout_no_wrap("📟 Tablet ▾".into(), egui::FontId::proportional(12.0), Color32::from_rgb(200, 235, 255));
+        let mode_galley = ui.painter().layout_no_wrap("📟 Tablet ⏷".into(), egui::FontId::proportional(12.0), Color32::from_rgb(200, 235, 255));
         ui.painter().galley(
             pos2(mode_rect.center().x - mode_galley.size().x / 2.0, mode_rect.center().y - mode_galley.size().y / 2.0),
             mode_galley,
@@ -365,7 +365,7 @@ pub fn tablet_top_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             ui.painter().rect_filled(tools_rect, 4.0, Color32::from_white_alpha(15));
         }
         let tools_text =
-            ui.painter().layout_no_wrap("▦ เครื่องมือ".into(), egui::FontId::proportional(11.5), if is_tools_open { Color32::WHITE } else { t.text });
+            ui.painter().layout_no_wrap("☰ เครื่องมือ".into(), egui::FontId::proportional(11.5), if is_tools_open { Color32::WHITE } else { t.text });
         ui.painter().galley(
             pos2(tools_rect.center().x - tools_text.size().x / 2.0, tools_rect.center().y - tools_text.size().y / 2.0),
             tools_text,
@@ -386,11 +386,8 @@ pub fn tablet_top_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         } else {
             ui.painter().rect_filled(prop_rect, 4.0, Color32::from_white_alpha(15));
         }
-        let prop_text = ui.painter().layout_no_wrap(
-            "⚙️ Properties".into(),
-            egui::FontId::proportional(11.5),
-            if is_props_open { Color32::WHITE } else { t.text },
-        );
+        let prop_text =
+            ui.painter().layout_no_wrap("⚙ Properties".into(), egui::FontId::proportional(11.5), if is_props_open { Color32::WHITE } else { t.text });
         ui.painter().galley(
             pos2(prop_rect.center().x - prop_text.size().x / 2.0, prop_rect.center().y - prop_text.size().y / 2.0),
             prop_text,
