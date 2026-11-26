@@ -353,14 +353,12 @@ pub fn right_palettes(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         let body = Rect::from_min_max(pos2(r.left(), r.top() + tab_h), r.max);
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                match app.ui.palette_tab {
-                    0 => layers_section(app, ui),
-                    1 => properties_section(app, ui),
-                    2 => smart_blocks_section(app, ui),
-                    3 => count_section(app, ui),
-                    _ => activity_insights_section(app, ui),
-                }
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.ui.palette_tab {
+                0 => layers_section(app, ui),
+                1 => properties_section(app, ui),
+                2 => smart_blocks_section(app, ui),
+                3 => count_section(app, ui),
+                _ => activity_insights_section(app, ui),
             });
         });
     });
@@ -1245,9 +1243,7 @@ pub(crate) fn count_section(app: &mut CadApp, ui: &mut egui::Ui) {
         let current_space = st.as_ref().map(|s| &s.space).unwrap_or(&cadcraft_doc::Space::Model);
         let store = match current_space {
             cadcraft_doc::Space::Model => &d.model,
-            cadcraft_doc::Space::Paper(name) => {
-                d.layouts.iter().find(|l| l.name == *name).map(|l| &l.entities).unwrap_or(&d.model)
-            }
+            cadcraft_doc::Space::Paper(name) => d.layouts.iter().find(|l| l.name == *name).map(|l| &l.entities).unwrap_or(&d.model),
         };
 
         let total = store.len();

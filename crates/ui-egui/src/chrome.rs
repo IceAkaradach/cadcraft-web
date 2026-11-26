@@ -101,20 +101,24 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
             let available = (row.right() - mode_btn_w - 18.0 - x).max(0.0);
             let Some(fit) = craft_ui::layout::fit_toolbar(&widths, available, 24.0, 30.0) else {
                 // Very small windows still expose the complete command row by scrolling.
-                ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(row.left() + 4.0, row.top()), pos2(row.right() - mode_btn_w - 12.0, row.bottom()))), |ui| {
-                    egui::ScrollArea::horizontal().id_salt("toolbar_small").show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            for group in TOOLBAR {
-                                for (icon, cmd, tip, _) in *group {
-                                    if icons::button(ui, *icon, size, tip, false).clicked() {
-                                        clicked = Some(*cmd);
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(Rect::from_min_max(pos2(row.left() + 4.0, row.top()), pos2(row.right() - mode_btn_w - 12.0, row.bottom()))),
+                    |ui| {
+                        egui::ScrollArea::horizontal().id_salt("toolbar_small").show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                for group in TOOLBAR {
+                                    for (icon, cmd, tip, _) in *group {
+                                        if icons::button(ui, *icon, size, tip, false).clicked() {
+                                            clicked = Some(*cmd);
+                                        }
                                     }
+                                    ui.add_space(18.0);
                                 }
-                                ui.add_space(18.0);
-                            }
+                            });
                         });
-                    });
-                });
+                    },
+                );
                 if let Some(command) = clicked {
                     app.start(command);
                 }
@@ -195,7 +199,10 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
             };
             let galley = ui.painter().layout_no_wrap(mode_text.into(), egui::FontId::proportional(11.5), t.text);
             ui.painter().galley(pos2(mode_rect.center().x - galley.size().x / 2.0, mode_rect.center().y - galley.size().y / 2.0), galley, t.text);
-            if mode_resp.on_hover_text(format!("Mode: {}\nClick to switch platform (Phone / Tablet / Desktop)", app.canvas.device_mode.label())).clicked() {
+            if mode_resp
+                .on_hover_text(format!("Mode: {}\nClick to switch platform (Phone / Tablet / Desktop)", app.canvas.device_mode.label()))
+                .clicked()
+            {
                 app.canvas.show_platform_picker = true;
             }
 
@@ -224,7 +231,11 @@ pub fn mobile_top_header(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         ui.painter().rect_stroke(mode_rect, 4.0, Stroke::new(1.0, Color32::from_rgb(0, 180, 255)), egui::StrokeKind::Inside);
         let mode_galley = ui.painter().layout_no_wrap("📱 Phone ▾".into(), egui::FontId::proportional(11.5), Color32::from_rgb(180, 230, 255));
-        ui.painter().galley(pos2(mode_rect.center().x - mode_galley.size().x / 2.0, mode_rect.center().y - mode_galley.size().y / 2.0), mode_galley, Color32::WHITE);
+        ui.painter().galley(
+            pos2(mode_rect.center().x - mode_galley.size().x / 2.0, mode_rect.center().y - mode_galley.size().y / 2.0),
+            mode_galley,
+            Color32::WHITE,
+        );
         if mode_resp.on_hover_text("Switch Platform (เปลี่ยนโหมดอุปกรณ์)").clicked() {
             app.canvas.show_platform_picker = true;
         }
@@ -298,7 +309,11 @@ pub fn tablet_top_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         ui.painter().rect_stroke(mode_rect, 4.0, Stroke::new(1.2, Color32::from_rgb(0, 160, 255)), egui::StrokeKind::Inside);
         let mode_galley = ui.painter().layout_no_wrap("📟 Tablet ▾".into(), egui::FontId::proportional(12.0), Color32::from_rgb(200, 235, 255));
-        ui.painter().galley(pos2(mode_rect.center().x - mode_galley.size().x / 2.0, mode_rect.center().y - mode_galley.size().y / 2.0), mode_galley, Color32::WHITE);
+        ui.painter().galley(
+            pos2(mode_rect.center().x - mode_galley.size().x / 2.0, mode_rect.center().y - mode_galley.size().y / 2.0),
+            mode_galley,
+            Color32::WHITE,
+        );
         if mode_resp.on_hover_text("Switch Platform (เปลี่ยนโหมดอุปกรณ์)").clicked() {
             app.canvas.show_platform_picker = true;
         }
@@ -349,8 +364,13 @@ pub fn tablet_top_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         } else {
             ui.painter().rect_filled(tools_rect, 4.0, Color32::from_white_alpha(15));
         }
-        let tools_text = ui.painter().layout_no_wrap("▦ เครื่องมือ".into(), egui::FontId::proportional(11.5), if is_tools_open { Color32::WHITE } else { t.text });
-        ui.painter().galley(pos2(tools_rect.center().x - tools_text.size().x / 2.0, tools_rect.center().y - tools_text.size().y / 2.0), tools_text, Color32::WHITE);
+        let tools_text =
+            ui.painter().layout_no_wrap("▦ เครื่องมือ".into(), egui::FontId::proportional(11.5), if is_tools_open { Color32::WHITE } else { t.text });
+        ui.painter().galley(
+            pos2(tools_rect.center().x - tools_text.size().x / 2.0, tools_rect.center().y - tools_text.size().y / 2.0),
+            tools_text,
+            Color32::WHITE,
+        );
         if tools_resp.on_hover_text("Toggle All Tools Drawer (เปิด/ปิด พาเนลเครื่องมือ)").clicked() {
             app.canvas.show_tablet_tools_drawer = !app.canvas.show_tablet_tools_drawer;
         }
@@ -366,8 +386,16 @@ pub fn tablet_top_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         } else {
             ui.painter().rect_filled(prop_rect, 4.0, Color32::from_white_alpha(15));
         }
-        let prop_text = ui.painter().layout_no_wrap("⚙️ Properties".into(), egui::FontId::proportional(11.5), if is_props_open { Color32::WHITE } else { t.text });
-        ui.painter().galley(pos2(prop_rect.center().x - prop_text.size().x / 2.0, prop_rect.center().y - prop_text.size().y / 2.0), prop_text, Color32::WHITE);
+        let prop_text = ui.painter().layout_no_wrap(
+            "⚙️ Properties".into(),
+            egui::FontId::proportional(11.5),
+            if is_props_open { Color32::WHITE } else { t.text },
+        );
+        ui.painter().galley(
+            pos2(prop_rect.center().x - prop_text.size().x / 2.0, prop_rect.center().y - prop_text.size().y / 2.0),
+            prop_text,
+            Color32::WHITE,
+        );
         if prop_resp.on_hover_text("Toggle Properties Drawer (เปิด/ปิด พาเนลคุณสมบัติ)").clicked() {
             app.canvas.show_tablet_props_drawer = !app.canvas.show_tablet_props_drawer;
         }
@@ -383,8 +411,13 @@ pub fn tablet_top_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         } else {
             ui.painter().rect_filled(layer_rect, 4.0, Color32::from_white_alpha(15));
         }
-        let layer_text = ui.painter().layout_no_wrap("📑 Layers".into(), egui::FontId::proportional(11.5), if is_layer_open { Color32::WHITE } else { t.text });
-        ui.painter().galley(pos2(layer_rect.center().x - layer_text.size().x / 2.0, layer_rect.center().y - layer_text.size().y / 2.0), layer_text, Color32::WHITE);
+        let layer_text =
+            ui.painter().layout_no_wrap("📑 Layers".into(), egui::FontId::proportional(11.5), if is_layer_open { Color32::WHITE } else { t.text });
+        ui.painter().galley(
+            pos2(layer_rect.center().x - layer_text.size().x / 2.0, layer_rect.center().y - layer_text.size().y / 2.0),
+            layer_text,
+            Color32::WHITE,
+        );
         if layer_resp.on_hover_text("Toggle Layer Manager (เปิด/ปิด จัดการเลเยอร์)").clicked() {
             app.canvas.show_tablet_layers_drawer = !app.canvas.show_tablet_layers_drawer;
         }

@@ -5,15 +5,15 @@
 //! Wireframe, X-Ray), depth-sorted rendering of 3D entities (Face3d, Line, Polyline3d,
 //! Circle, Arc, Solid), and quick 3D primitive creation (Box, Cylinder, Pyramid).
 
-use std::f32::consts::PI;
 use egui::{Color32, Pos2, Rect, RichText, Shape, Stroke, vec2};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::f32::consts::PI;
 
+use crate::CadApp;
 use cadcraft_color::Color;
 use cadcraft_doc::EntityKind;
 use cadcraft_geom::Vec3;
-use crate::CadApp;
 
 pub const ORBIT_STATE_ID: &str = "cadcraft_orbit3d_state";
 
@@ -36,8 +36,8 @@ pub struct Orbit3dState {
 impl Default for Orbit3dState {
     fn default() -> Self {
         Self {
-            yaw: PI / 4.0,   // 45 degrees (SW Iso)
-            pitch: 0.61548,  // ~35.26 degrees (Isometric tilt)
+            yaw: PI / 4.0,  // 45 degrees (SW Iso)
+            pitch: 0.61548, // ~35.26 degrees (Isometric tilt)
             zoom: 3.5,
             pan_x: 0.0,
             pan_y: 0.0,
@@ -53,24 +53,9 @@ impl Default for Orbit3dState {
 }
 
 pub enum RenderElement {
-    Line {
-        p0: Pos2,
-        p1: Pos2,
-        stroke: Stroke,
-        depth: f32,
-    },
-    Poly {
-        pts: Vec<Pos2>,
-        fill: Color32,
-        stroke: Stroke,
-        depth: f32,
-    },
-    Text {
-        pos: Pos2,
-        text: String,
-        color: Color32,
-        depth: f32,
-    },
+    Line { p0: Pos2, p1: Pos2, stroke: Stroke, depth: f32 },
+    Poly { pts: Vec<Pos2>, fill: Color32, stroke: Stroke, depth: f32 },
+    Text { pos: Pos2, text: String, color: Color32, depth: f32 },
 }
 
 impl RenderElement {
@@ -130,12 +115,7 @@ impl Projector {
 }
 
 /// Render the 3D scene (entities, ground grid, 3D UCS, lighting, and status indicator) onto any egui Painter.
-pub fn render_3d_viewport(
-    painter: &egui::Painter,
-    canvas_rect: Rect,
-    st: &mut Orbit3dState,
-    doc: &cadcraft_doc::Drawing,
-) {
+pub fn render_3d_viewport(painter: &egui::Painter, canvas_rect: Rect, st: &mut Orbit3dState, doc: &cadcraft_doc::Drawing) {
     // 1. Dark CAD Viewport Background
     painter.rect_filled(canvas_rect, 0.0, Color32::from_rgb(0x1e, 0x22, 0x2b));
 
@@ -219,12 +199,7 @@ pub fn render_3d_viewport(
         while y <= grid_range + 0.01 {
             let (p0, d0) = proj.project(Vec3::new(-grid_range, y, 0.0));
             let (p1, d1) = proj.project(Vec3::new(grid_range, y, 0.0));
-            elements.push(RenderElement::Line {
-                p0,
-                p1,
-                stroke: grid_stroke,
-                depth: (d0 + d1) * 0.5,
-            });
+            elements.push(RenderElement::Line { p0, p1, stroke: grid_stroke, depth: (d0 + d1) * 0.5 });
             y += step;
         }
 
@@ -232,12 +207,7 @@ pub fn render_3d_viewport(
         while x <= grid_range + 0.01 {
             let (p0, d0) = proj.project(Vec3::new(x, -grid_range, 0.0));
             let (p1, d1) = proj.project(Vec3::new(x, grid_range, 0.0));
-            elements.push(RenderElement::Line {
-                p0,
-                p1,
-                stroke: grid_stroke,
-                depth: (d0 + d1) * 0.5,
-            });
+            elements.push(RenderElement::Line { p0, p1, stroke: grid_stroke, depth: (d0 + d1) * 0.5 });
             x += step;
         }
     }
@@ -334,12 +304,7 @@ pub fn render_3d_viewport(
                     (vec![p0, p1, p2, p3], (d0 + d1 + d2 + d3) * 0.25)
                 };
 
-                elements.push(RenderElement::Poly {
-                    pts,
-                    fill,
-                    stroke: Stroke::new(1.0, stroke_col),
-                    depth: avg_depth,
-                });
+                elements.push(RenderElement::Poly { pts, fill, stroke: Stroke::new(1.0, stroke_col), depth: avg_depth });
             }
             EntityKind::Line(line) => {
                 let (p0, d0) = proj.project(line.a);
@@ -450,8 +415,13 @@ pub fn render_3d_viewport(
         2 => "X-Ray",
         _ => "Shaded",
     };
-    let status_msg = format!("3D Orbit | Style: {} | Zoom: {:.1}x | Yaw: {:.0}° Pitch: {:.0}°",
-        view_style_name, st.zoom, st.yaw.to_degrees(), st.pitch.to_degrees());
+    let status_msg = format!(
+        "3D Orbit | Style: {} | Zoom: {:.1}x | Yaw: {:.0}° Pitch: {:.0}°",
+        view_style_name,
+        st.zoom,
+        st.yaw.to_degrees(),
+        st.pitch.to_degrees()
+    );
     painter.text(
         canvas_rect.left_bottom() + vec2(10.0, -20.0),
         egui::Align2::LEFT_BOTTOM,
@@ -550,9 +520,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             // Handle Mouse Interactions inside Dialog
             if response.dragged() {
                 let delta = response.drag_delta();
-                let is_pan = ctx.input(|i| {
-                    i.pointer.button_down(egui::PointerButton::Secondary) || i.modifiers.shift
-                });
+                let is_pan = ctx.input(|i| i.pointer.button_down(egui::PointerButton::Secondary) || i.modifiers.shift);
                 if is_pan {
                     st.pan_x += delta.x;
                     st.pan_y += delta.y;

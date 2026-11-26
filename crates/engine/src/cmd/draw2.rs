@@ -1865,23 +1865,12 @@ fn run_box(s: &mut Session, p: &Value) -> Result<Value> {
     let v7 = Vec3::new(min_x, max_y, max_z);
 
     let mut handles = Vec::new();
-    let faces = [
-        [v0, v1, v2, v3],
-        [v4, v5, v6, v7],
-        [v0, v1, v5, v4],
-        [v1, v2, v6, v5],
-        [v2, v3, v7, v6],
-        [v3, v0, v4, v7],
-    ];
+    let faces = [[v0, v1, v2, v3], [v4, v5, v6, v7], [v0, v1, v5, v4], [v1, v2, v6, v5], [v2, v3, v7, v6], [v3, v0, v4, v7]];
     for f in faces {
         let h = s.add_entity(EntityKind::Face3d(Face3d { corners: f, hidden_edges: 0 }))?;
         handles.push(h.hex());
     }
-    let edges = [
-        (v0, v1), (v1, v2), (v2, v3), (v3, v0),
-        (v4, v5), (v5, v6), (v6, v7), (v7, v4),
-        (v0, v4), (v1, v5), (v2, v6), (v3, v7),
-    ];
+    let edges = [(v0, v1), (v1, v2), (v2, v3), (v3, v0), (v4, v5), (v5, v6), (v6, v7), (v7, v4), (v0, v4), (v1, v5), (v2, v6), (v3, v7)];
     for (a, b) in edges {
         let h = s.add_entity(EntityKind::Line(cadcraft_doc::Line { a, b }))?;
         handles.push(h.hex());

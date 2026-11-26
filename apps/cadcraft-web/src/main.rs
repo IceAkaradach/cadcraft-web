@@ -149,15 +149,8 @@ mod web {
                         let auto_enter = cc.storage.and_then(|s| s.get_string("cadcraft.auto_enter")).is_some_and(|v| v == "true");
 
                         let win = web_sys::window();
-                        let is_touch = win
-                            .as_ref()
-                            .map(|w| w.navigator().max_touch_points() > 0)
-                            .unwrap_or(false);
-                        let user_agent = win
-                            .as_ref()
-                            .and_then(|w| w.navigator().user_agent().ok())
-                            .unwrap_or_default()
-                            .to_lowercase();
+                        let is_touch = win.as_ref().map(|w| w.navigator().max_touch_points() > 0).unwrap_or(false);
+                        let user_agent = win.as_ref().and_then(|w| w.navigator().user_agent().ok()).unwrap_or_default().to_lowercase();
                         let is_ipad_or_tablet = user_agent.contains("ipad")
                             || (user_agent.contains("macintosh") && is_touch)
                             || user_agent.contains("tablet")

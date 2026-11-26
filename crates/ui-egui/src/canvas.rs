@@ -1631,7 +1631,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
 
     let had_active_pen_drag = app.canvas.pen_drag.as_ref().is_some_and(|pd| pd.is_paused);
-    let drag_clicked = point_prompt && resp.drag_stopped_by(egui::PointerButton::Primary) && (!had_active_pen_drag || !allow_touch_keypad) && !is_multi_touching;
+    let drag_clicked =
+        point_prompt && resp.drag_stopped_by(egui::PointerButton::Primary) && (!had_active_pen_drag || !allow_touch_keypad) && !is_multi_touching;
     let pressed_primary = (pressed_primary || drag_clicked || resp.clicked_by(egui::PointerButton::Primary)) && !is_multi_touching;
     if point_prompt && inside && pressed_primary && !middle_down && app.cmd.options.is_none() && app.cmd.buffer.is_empty() {
         let releases: Vec<egui::Pos2> = ui.input(|i| {
@@ -1776,11 +1777,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // that starts while objects are being selected opens a window where the button went down,
     // and letting go closes it. Drags on grips and drags while drawing are left alone.
     // Press-and-drag selection window or direct grip dragging
-    if resp.drag_started_by(egui::PointerButton::Primary)
-        && !app.canvas.is_3d
-        && app.canvas.touch_nav_mode == TouchNavMode::Draw
-        && !middle_down
-    {
+    if resp.drag_started_by(egui::PointerButton::Primary) && !app.canvas.is_3d && app.canvas.touch_nav_mode == TouchNavMode::Draw && !middle_down {
         if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
             if rect.contains(origin) {
                 if let Some(g) = grip_at(app, &xf, Some(origin)) {
@@ -2558,217 +2555,196 @@ fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let t = Tokens::get();
     let at = pos2(rect.left() + 10.0, rect.top() + 8.0);
 
-    egui::Area::new(egui::Id::new("canvas_viewport_controls_area"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(at)
-        .show(ui.ctx(), |ui| {
-            let visuals = ui.visuals_mut();
-            visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-            visuals.widgets.inactive.bg_stroke = Stroke::NONE;
-            visuals.widgets.hovered.weak_bg_fill = Color32::from_black_alpha(140);
-            visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(2);
-            visuals.widgets.active.weak_bg_fill = Color32::from_black_alpha(180);
+    egui::Area::new(egui::Id::new("canvas_viewport_controls_area")).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
+        let visuals = ui.visuals_mut();
+        visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+        visuals.widgets.hovered.weak_bg_fill = Color32::from_black_alpha(140);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(2);
+        visuals.widgets.active.weak_bg_fill = Color32::from_black_alpha(180);
 
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
 
-                // [-] / [+] Viewport Configurations
-                ui.menu_button(
-                    RichText::new("[-]")
-                        .font(crate::theme::small())
-                        .color(t.canvas_ink),
-                    |ui| {
-                        ui.label(RichText::new("Viewport Controls").strong());
-                        ui.separator();
-                        if ui.button("Single Viewport").clicked() {
-                            let _ = app.run("vports", serde_json::json!({"configuration": "single"}));
-                            ui.close();
-                        }
-                        if ui.button("Two: Vertical").clicked() {
-                            let _ = app.run("vports", serde_json::json!({"configuration": "2v"}));
-                            ui.close();
-                        }
-                        if ui.button("Two: Horizontal").clicked() {
-                            let _ = app.run("vports", serde_json::json!({"configuration": "2h"}));
-                            ui.close();
-                        }
-                        if ui.button("Four: Equal").clicked() {
-                            let _ = app.run("vports", serde_json::json!({"configuration": "4"}));
-                            ui.close();
-                        }
-                    },
-                );
+            // [-] / [+] Viewport Configurations
+            ui.menu_button(RichText::new("[-]").font(crate::theme::small()).color(t.canvas_ink), |ui| {
+                ui.label(RichText::new("Viewport Controls").strong());
+                ui.separator();
+                if ui.button("Single Viewport").clicked() {
+                    let _ = app.run("vports", serde_json::json!({"configuration": "single"}));
+                    ui.close();
+                }
+                if ui.button("Two: Vertical").clicked() {
+                    let _ = app.run("vports", serde_json::json!({"configuration": "2v"}));
+                    ui.close();
+                }
+                if ui.button("Two: Horizontal").clicked() {
+                    let _ = app.run("vports", serde_json::json!({"configuration": "2h"}));
+                    ui.close();
+                }
+                if ui.button("Four: Equal").clicked() {
+                    let _ = app.run("vports", serde_json::json!({"configuration": "4"}));
+                    ui.close();
+                }
+            });
 
-                ui.label(RichText::new("|").font(crate::theme::small()).color(t.canvas_ink));
+            ui.label(RichText::new("|").font(crate::theme::small()).color(t.canvas_ink));
 
-                // [Top] / Current View Controls
-                let view_label = if app.canvas.view_name.is_empty() {
-                    if app.canvas.is_3d { "SW Isometric" } else { "Top" }
-                } else {
-                    &app.canvas.view_name
-                };
+            // [Top] / Current View Controls
+            let view_label =
+                if app.canvas.view_name.is_empty() { if app.canvas.is_3d { "SW Isometric" } else { "Top" } } else { &app.canvas.view_name };
 
-                ui.menu_button(
-                    RichText::new(view_label)
-                        .font(crate::theme::small())
-                        .color(t.canvas_ink),
-                    |ui| {
-                        ui.label(RichText::new("Standard Views").strong());
-                        if ui.button("Top (Plan View)").clicked() {
-                            app.canvas.view_name = "Top".into();
-                            app.canvas.is_3d = false;
-                            let _ = app.session.zoom_extents();
-                            ui.close();
-                        }
-                        if ui.button("Bottom").clicked() {
-                            app.canvas.view_name = "Bottom".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = 0.0;
-                            st.pitch = -std::f32::consts::PI / 2.0;
-                            ui.close();
-                        }
-                        if ui.button("Left").clicked() {
-                            app.canvas.view_name = "Left".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = std::f32::consts::PI / 2.0;
-                            st.pitch = 0.0;
-                            ui.close();
-                        }
-                        if ui.button("Right").clicked() {
-                            app.canvas.view_name = "Right".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = -std::f32::consts::PI / 2.0;
-                            st.pitch = 0.0;
-                            ui.close();
-                        }
-                        if ui.button("Front").clicked() {
-                            app.canvas.view_name = "Front".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = 0.0;
-                            st.pitch = 0.0;
-                            ui.close();
-                        }
-                        if ui.button("Back").clicked() {
-                            app.canvas.view_name = "Back".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = std::f32::consts::PI;
-                            st.pitch = 0.0;
-                            ui.close();
-                        }
+            ui.menu_button(RichText::new(view_label).font(crate::theme::small()).color(t.canvas_ink), |ui| {
+                ui.label(RichText::new("Standard Views").strong());
+                if ui.button("Top (Plan View)").clicked() {
+                    app.canvas.view_name = "Top".into();
+                    app.canvas.is_3d = false;
+                    let _ = app.session.zoom_extents();
+                    ui.close();
+                }
+                if ui.button("Bottom").clicked() {
+                    app.canvas.view_name = "Bottom".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = 0.0;
+                    st.pitch = -std::f32::consts::PI / 2.0;
+                    ui.close();
+                }
+                if ui.button("Left").clicked() {
+                    app.canvas.view_name = "Left".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = std::f32::consts::PI / 2.0;
+                    st.pitch = 0.0;
+                    ui.close();
+                }
+                if ui.button("Right").clicked() {
+                    app.canvas.view_name = "Right".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = -std::f32::consts::PI / 2.0;
+                    st.pitch = 0.0;
+                    ui.close();
+                }
+                if ui.button("Front").clicked() {
+                    app.canvas.view_name = "Front".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = 0.0;
+                    st.pitch = 0.0;
+                    ui.close();
+                }
+                if ui.button("Back").clicked() {
+                    app.canvas.view_name = "Back".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = std::f32::consts::PI;
+                    st.pitch = 0.0;
+                    ui.close();
+                }
 
-                        ui.separator();
-                        ui.label(RichText::new("Isometric Views").strong());
-                        if ui.button("SW Isometric").clicked() {
-                            app.canvas.view_name = "SW Isometric".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = std::f32::consts::PI / 4.0;
-                            st.pitch = 0.61548;
-                            ui.close();
-                        }
-                        if ui.button("SE Isometric").clicked() {
-                            app.canvas.view_name = "SE Isometric".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = -std::f32::consts::PI / 4.0;
-                            st.pitch = 0.61548;
-                            ui.close();
-                        }
-                        if ui.button("NE Isometric").clicked() {
-                            app.canvas.view_name = "NE Isometric".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = -3.0 * std::f32::consts::PI / 4.0;
-                            st.pitch = 0.61548;
-                            ui.close();
-                        }
-                        if ui.button("NW Isometric").clicked() {
-                            app.canvas.view_name = "NW Isometric".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.yaw = 3.0 * std::f32::consts::PI / 4.0;
-                            st.pitch = 0.61548;
-                            ui.close();
-                        }
+                ui.separator();
+                ui.label(RichText::new("Isometric Views").strong());
+                if ui.button("SW Isometric").clicked() {
+                    app.canvas.view_name = "SW Isometric".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = std::f32::consts::PI / 4.0;
+                    st.pitch = 0.61548;
+                    ui.close();
+                }
+                if ui.button("SE Isometric").clicked() {
+                    app.canvas.view_name = "SE Isometric".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = -std::f32::consts::PI / 4.0;
+                    st.pitch = 0.61548;
+                    ui.close();
+                }
+                if ui.button("NE Isometric").clicked() {
+                    app.canvas.view_name = "NE Isometric".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = -3.0 * std::f32::consts::PI / 4.0;
+                    st.pitch = 0.61548;
+                    ui.close();
+                }
+                if ui.button("NW Isometric").clicked() {
+                    app.canvas.view_name = "NW Isometric".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.yaw = 3.0 * std::f32::consts::PI / 4.0;
+                    st.pitch = 0.61548;
+                    ui.close();
+                }
 
-                        ui.separator();
-                        ui.label(RichText::new("3D Orbit").strong());
-                        if ui.button("🌐 3D Orbit Window...").clicked() {
-                            app.ui.dialog = Some("orbit3d".into());
-                            ui.close();
-                        }
-                        if ui.button("Reset View").clicked() {
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.pan_x = 0.0;
-                            st.pan_y = 0.0;
-                            st.initialized = false;
-                            ui.close();
-                        }
-                    },
-                );
+                ui.separator();
+                ui.label(RichText::new("3D Orbit").strong());
+                if ui.button("🌐 3D Orbit Window...").clicked() {
+                    app.ui.dialog = Some("orbit3d".into());
+                    ui.close();
+                }
+                if ui.button("Reset View").clicked() {
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.pan_x = 0.0;
+                    st.pan_y = 0.0;
+                    st.initialized = false;
+                    ui.close();
+                }
+            });
 
-                ui.label(RichText::new("|").font(crate::theme::small()).color(t.canvas_ink));
+            ui.label(RichText::new("|").font(crate::theme::small()).color(t.canvas_ink));
 
-                // [2D Wireframe] / Current Visual Style Controls
-                let style_label = if app.canvas.visual_style_name.is_empty() {
-                    if app.canvas.is_3d { "Shaded with Edges" } else { "2D Wireframe" }
-                } else {
-                    &app.canvas.visual_style_name
-                };
+            // [2D Wireframe] / Current Visual Style Controls
+            let style_label = if app.canvas.visual_style_name.is_empty() {
+                if app.canvas.is_3d { "Shaded with Edges" } else { "2D Wireframe" }
+            } else {
+                &app.canvas.visual_style_name
+            };
 
-                ui.menu_button(
-                    RichText::new(style_label)
-                        .font(crate::theme::small())
-                        .color(t.canvas_ink),
-                    |ui| {
-                        ui.label(RichText::new("Visual Styles").strong());
-                        ui.separator();
-                        if ui.button("2D Wireframe").clicked() {
-                            app.canvas.visual_style_name = "2D Wireframe".into();
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.visual_style = 1;
-                            if app.canvas.view_name == "Top" {
-                                app.canvas.is_3d = false;
-                            }
-                            ui.close();
-                        }
-                        if ui.button("Wireframe").clicked() {
-                            app.canvas.visual_style_name = "Wireframe".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.visual_style = 1;
-                            ui.close();
-                        }
-                        if ui.button("Shaded").clicked() {
-                            app.canvas.visual_style_name = "Shaded".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.visual_style = 0;
-                            ui.close();
-                        }
-                        if ui.button("Shaded with Edges").clicked() {
-                            app.canvas.visual_style_name = "Shaded with Edges".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.visual_style = 0;
-                            ui.close();
-                        }
-                        if ui.button("X-Ray").clicked() {
-                            app.canvas.visual_style_name = "X-Ray".into();
-                            app.canvas.is_3d = true;
-                            let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
-                            st.visual_style = 2;
-                            ui.close();
-                        }
-                    },
-                );
+            ui.menu_button(RichText::new(style_label).font(crate::theme::small()).color(t.canvas_ink), |ui| {
+                ui.label(RichText::new("Visual Styles").strong());
+                ui.separator();
+                if ui.button("2D Wireframe").clicked() {
+                    app.canvas.visual_style_name = "2D Wireframe".into();
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.visual_style = 1;
+                    if app.canvas.view_name == "Top" {
+                        app.canvas.is_3d = false;
+                    }
+                    ui.close();
+                }
+                if ui.button("Wireframe").clicked() {
+                    app.canvas.visual_style_name = "Wireframe".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.visual_style = 1;
+                    ui.close();
+                }
+                if ui.button("Shaded").clicked() {
+                    app.canvas.visual_style_name = "Shaded".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.visual_style = 0;
+                    ui.close();
+                }
+                if ui.button("Shaded with Edges").clicked() {
+                    app.canvas.visual_style_name = "Shaded with Edges".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.visual_style = 0;
+                    ui.close();
+                }
+                if ui.button("X-Ray").clicked() {
+                    app.canvas.visual_style_name = "X-Ray".into();
+                    app.canvas.is_3d = true;
+                    let st = app.canvas.orbit_state.get_or_insert_with(Default::default);
+                    st.visual_style = 2;
+                    ui.close();
+                }
             });
         });
+    });
 }
 
 fn viewport_navigation_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -2787,141 +2763,122 @@ fn viewport_navigation_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         pos2(rect.right() - 44.0, y)
     };
 
-    egui::Area::new(egui::Id::new("canvas_navigation_bar_area"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(at)
-        .show(ui.ctx(), |ui| {
-            let bg_color = Color32::from_black_alpha(200);
-            let stroke = Stroke::new(1.0, Color32::from_white_alpha(40));
-            let corner = egui::CornerRadius::same(6);
+    egui::Area::new(egui::Id::new("canvas_navigation_bar_area")).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
+        let bg_color = Color32::from_black_alpha(200);
+        let stroke = Stroke::new(1.0, Color32::from_white_alpha(40));
+        let corner = egui::CornerRadius::same(6);
 
-            egui::Frame::NONE
-                .fill(bg_color)
-                .stroke(stroke)
-                .corner_radius(corner)
-                .inner_margin(egui::Margin::same(3))
-                .show(ui, |ui| {
-                    let draw_buttons = |ui: &mut egui::Ui| {
-                        ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+        egui::Frame::NONE.fill(bg_color).stroke(stroke).corner_radius(corner).inner_margin(egui::Margin::same(3)).show(ui, |ui| {
+            let draw_buttons = |ui: &mut egui::Ui| {
+                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
 
-                        // 1. Select & Draw mode
-                        let draw_active = app.canvas.touch_nav_mode == TouchNavMode::Draw;
-                        let draw_btn = egui::Button::new(
-                            RichText::new("↖")
-                                .font(egui::FontId::proportional(15.0))
-                                .color(if draw_active { Color32::WHITE } else { t.text_dim }),
-                        )
-                        .min_size(vec2(28.0, 26.0))
-                        .fill(if draw_active { Color32::from_rgb(0, 122, 255) } else { Color32::TRANSPARENT });
-                        if ui.add(draw_btn).on_hover_text("Select & Draw Mode (Tap to draw)").clicked() {
-                            app.canvas.touch_nav_mode = TouchNavMode::Draw;
-                        }
+                // 1. Select & Draw mode
+                let draw_active = app.canvas.touch_nav_mode == TouchNavMode::Draw;
+                let draw_btn = egui::Button::new(RichText::new("↖").font(egui::FontId::proportional(15.0)).color(if draw_active {
+                    Color32::WHITE
+                } else {
+                    t.text_dim
+                }))
+                .min_size(vec2(28.0, 26.0))
+                .fill(if draw_active { Color32::from_rgb(0, 122, 255) } else { Color32::TRANSPARENT });
+                if ui.add(draw_btn).on_hover_text("Select & Draw Mode (Tap to draw)").clicked() {
+                    app.canvas.touch_nav_mode = TouchNavMode::Draw;
+                }
 
-                        // 2. Pan mode
-                        let pan_active = app.canvas.touch_nav_mode == TouchNavMode::Pan;
-                        let pan_btn = egui::Button::new(
-                            RichText::new("✋")
-                                .font(egui::FontId::proportional(13.0))
-                                .color(if pan_active { Color32::WHITE } else { t.text_dim }),
-                        )
-                        .min_size(vec2(28.0, 26.0))
-                        .fill(if pan_active { Color32::from_rgb(0, 122, 255) } else { Color32::TRANSPARENT });
-                        if ui.add(pan_btn).on_hover_text("Pan Mode (Drag to pan view)").clicked() {
-                            app.canvas.touch_nav_mode = if pan_active { TouchNavMode::Draw } else { TouchNavMode::Pan };
-                        }
+                // 2. Pan mode
+                let pan_active = app.canvas.touch_nav_mode == TouchNavMode::Pan;
+                let pan_btn = egui::Button::new(RichText::new("✋").font(egui::FontId::proportional(13.0)).color(if pan_active {
+                    Color32::WHITE
+                } else {
+                    t.text_dim
+                }))
+                .min_size(vec2(28.0, 26.0))
+                .fill(if pan_active { Color32::from_rgb(0, 122, 255) } else { Color32::TRANSPARENT });
+                if ui.add(pan_btn).on_hover_text("Pan Mode (Drag to pan view)").clicked() {
+                    app.canvas.touch_nav_mode = if pan_active { TouchNavMode::Draw } else { TouchNavMode::Pan };
+                }
 
-                        // 3. 3D Orbit mode
-                        let orbit_active = app.canvas.touch_nav_mode == TouchNavMode::Orbit;
-                        let orbit_btn = egui::Button::new(
-                            RichText::new("🔄")
-                                .font(egui::FontId::proportional(13.0))
-                                .color(if orbit_active { Color32::WHITE } else { t.text_dim }),
-                        )
-                        .min_size(vec2(28.0, 26.0))
-                        .fill(if orbit_active { Color32::from_rgb(0, 122, 255) } else { Color32::TRANSPARENT });
-                        if ui.add(orbit_btn).on_hover_text("3D Orbit Mode (Drag to rotate 3D)").clicked() {
-                            app.canvas.touch_nav_mode = if orbit_active { TouchNavMode::Draw } else { TouchNavMode::Orbit };
-                            app.canvas.is_3d = true;
-                        }
+                // 3. 3D Orbit mode
+                let orbit_active = app.canvas.touch_nav_mode == TouchNavMode::Orbit;
+                let orbit_btn = egui::Button::new(RichText::new("🔄").font(egui::FontId::proportional(13.0)).color(if orbit_active {
+                    Color32::WHITE
+                } else {
+                    t.text_dim
+                }))
+                .min_size(vec2(28.0, 26.0))
+                .fill(if orbit_active { Color32::from_rgb(0, 122, 255) } else { Color32::TRANSPARENT });
+                if ui.add(orbit_btn).on_hover_text("3D Orbit Mode (Drag to rotate 3D)").clicked() {
+                    app.canvas.touch_nav_mode = if orbit_active { TouchNavMode::Draw } else { TouchNavMode::Orbit };
+                    app.canvas.is_3d = true;
+                }
 
-                        // 4. Zoom Extents
-                        let fit_btn = egui::Button::new(
-                            RichText::new("⛶")
-                                .font(egui::FontId::proportional(14.0))
-                                .color(t.text_dim),
-                        )
+                // 4. Zoom Extents
+                let fit_btn = egui::Button::new(RichText::new("⛶").font(egui::FontId::proportional(14.0)).color(t.text_dim))
+                    .min_size(vec2(28.0, 26.0))
+                    .fill(Color32::TRANSPARENT);
+                if ui.add(fit_btn).on_hover_text("Zoom Extents (Fit drawing)").clicked() {
+                    let _ = app.session.zoom_extents();
+                }
+
+                // 5. 2D Top view quick switch (if in 3D)
+                if app.canvas.is_3d {
+                    let top_btn = egui::Button::new(RichText::new("⬆").font(egui::FontId::proportional(13.0)).color(Color32::from_rgb(255, 180, 0)))
                         .min_size(vec2(28.0, 26.0))
                         .fill(Color32::TRANSPARENT);
-                        if ui.add(fit_btn).on_hover_text("Zoom Extents (Fit drawing)").clicked() {
-                            let _ = app.session.zoom_extents();
-                        }
-
-                        // 5. 2D Top view quick switch (if in 3D)
-                        if app.canvas.is_3d {
-                            let top_btn = egui::Button::new(
-                                RichText::new("⬆")
-                                    .font(egui::FontId::proportional(13.0))
-                                    .color(Color32::from_rgb(255, 180, 0)),
-                            )
-                            .min_size(vec2(28.0, 26.0))
-                            .fill(Color32::TRANSPARENT);
-                            if ui.add(top_btn).on_hover_text("Reset to 2D Top View").clicked() {
-                                app.canvas.view_name = "Top".into();
-                                app.canvas.is_3d = false;
-                                app.canvas.touch_nav_mode = TouchNavMode::Draw;
-                                let _ = app.session.zoom_extents();
-                            }
-                        }
-
-                        // 6. Toggle ToolSets Drawer
-                        let tools_btn = egui::Button::new(
-                            RichText::new("▦")
-                                .font(egui::FontId::proportional(14.0))
-                                .color(if app.ui.show_toolsets { Color32::from_rgb(0, 190, 120) } else { t.text_dim }),
-                        )
-                        .min_size(vec2(28.0, 26.0))
-                        .fill(Color32::TRANSPARENT);
-                        if ui.add(tools_btn).on_hover_text("Toggle Tool Sets Panel").clicked() {
-                            app.ui.show_toolsets = !app.ui.show_toolsets;
-                        }
-
-                        // 7. Toggle Properties / Layers Drawer
-                        let prop_btn = egui::Button::new(
-                            RichText::new("⚙")
-                                .font(egui::FontId::proportional(13.0))
-                                .color(if app.ui.show_palettes { Color32::from_rgb(0, 190, 120) } else { t.text_dim }),
-                        )
-                        .min_size(vec2(28.0, 26.0))
-                        .fill(Color32::TRANSPARENT);
-                        if ui.add(prop_btn).on_hover_text("Toggle Properties / Layers").clicked() {
-                            app.ui.show_palettes = !app.ui.show_palettes;
-                        }
-
-                        // 8. Device Experience Mode switcher
-                        let mode_icon = match app.canvas.device_mode {
-                            DeviceMode::Phone => "📱",
-                            DeviceMode::Tablet => "📟",
-                            DeviceMode::Desktop => "💻",
-                        };
-                        let mode_btn = egui::Button::new(
-                            RichText::new(mode_icon)
-                                .font(egui::FontId::proportional(13.0))
-                                .color(Color32::from_rgb(0, 200, 255)),
-                        )
-                        .min_size(vec2(28.0, 26.0))
-                        .fill(Color32::TRANSPARENT);
-                        if ui.add(mode_btn).on_hover_text(format!("Device Mode: {}\nClick to switch mode", app.canvas.device_mode.label())).clicked() {
-                            app.canvas.show_platform_picker = true;
-                        }
-                    };
-
-                    if is_narrow {
-                        ui.horizontal(draw_buttons);
-                    } else {
-                        ui.vertical(draw_buttons);
+                    if ui.add(top_btn).on_hover_text("Reset to 2D Top View").clicked() {
+                        app.canvas.view_name = "Top".into();
+                        app.canvas.is_3d = false;
+                        app.canvas.touch_nav_mode = TouchNavMode::Draw;
+                        let _ = app.session.zoom_extents();
                     }
-                });
+                }
+
+                // 6. Toggle ToolSets Drawer
+                let tools_btn = egui::Button::new(RichText::new("▦").font(egui::FontId::proportional(14.0)).color(if app.ui.show_toolsets {
+                    Color32::from_rgb(0, 190, 120)
+                } else {
+                    t.text_dim
+                }))
+                .min_size(vec2(28.0, 26.0))
+                .fill(Color32::TRANSPARENT);
+                if ui.add(tools_btn).on_hover_text("Toggle Tool Sets Panel").clicked() {
+                    app.ui.show_toolsets = !app.ui.show_toolsets;
+                }
+
+                // 7. Toggle Properties / Layers Drawer
+                let prop_btn = egui::Button::new(RichText::new("⚙").font(egui::FontId::proportional(13.0)).color(if app.ui.show_palettes {
+                    Color32::from_rgb(0, 190, 120)
+                } else {
+                    t.text_dim
+                }))
+                .min_size(vec2(28.0, 26.0))
+                .fill(Color32::TRANSPARENT);
+                if ui.add(prop_btn).on_hover_text("Toggle Properties / Layers").clicked() {
+                    app.ui.show_palettes = !app.ui.show_palettes;
+                }
+
+                // 8. Device Experience Mode switcher
+                let mode_icon = match app.canvas.device_mode {
+                    DeviceMode::Phone => "📱",
+                    DeviceMode::Tablet => "📟",
+                    DeviceMode::Desktop => "💻",
+                };
+                let mode_btn =
+                    egui::Button::new(RichText::new(mode_icon).font(egui::FontId::proportional(13.0)).color(Color32::from_rgb(0, 200, 255)))
+                        .min_size(vec2(28.0, 26.0))
+                        .fill(Color32::TRANSPARENT);
+                if ui.add(mode_btn).on_hover_text(format!("Device Mode: {}\nClick to switch mode", app.canvas.device_mode.label())).clicked() {
+                    app.canvas.show_platform_picker = true;
+                }
+            };
+
+            if is_narrow {
+                ui.horizontal(draw_buttons);
+            } else {
+                ui.vertical(draw_buttons);
+            }
         });
+    });
 }
 
 fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
@@ -2956,83 +2913,72 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
             (state.screen_pos.y - 36.0).min(rect.bottom() - tag_h - 10.0).max(rect.top() + 45.0),
         );
 
-        egui::Area::new(egui::Id::new("live_drag_tag_area"))
-            .order(egui::Order::Tooltip)
-            .fixed_pos(tag_pos)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::NONE
-                    .fill(Color32::from_rgba_premultiplied(16, 22, 34, 235))
-                    .stroke(Stroke::new(1.2, Color32::from_rgb(0, 180, 255)))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .show(ui, |ui| {
-                        let text = format!("📏 {:.1} mm  ∠ {:.0}°", state.distance, state.angle_rad.to_degrees());
-                        let tag_lbl = egui::Label::new(RichText::new(text).font(egui::FontId::proportional(12.0)).strong().color(Color32::WHITE)).sense(egui::Sense::click());
-                        if ui.add(tag_lbl).on_hover_text("แตะเพื่อหยุดและใส่ตัวเลขขนาด (Tap to enter dimension)").clicked() {
-                            state.is_paused = true;
-                        }
-                    });
-            });
+        egui::Area::new(egui::Id::new("live_drag_tag_area")).order(egui::Order::Tooltip).fixed_pos(tag_pos).show(ui.ctx(), |ui| {
+            egui::Frame::NONE
+                .fill(Color32::from_rgba_premultiplied(16, 22, 34, 235))
+                .stroke(Stroke::new(1.2, Color32::from_rgb(0, 180, 255)))
+                .corner_radius(egui::CornerRadius::same(8))
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    let text = format!("📏 {:.1} mm  ∠ {:.0}°", state.distance, state.angle_rad.to_degrees());
+                    let tag_lbl = egui::Label::new(RichText::new(text).font(egui::FontId::proportional(12.0)).strong().color(Color32::WHITE))
+                        .sense(egui::Sense::click());
+                    if ui.add(tag_lbl).on_hover_text("แตะเพื่อหยุดและใส่ตัวเลขขนาด (Tap to enter dimension)").clicked()
+                    {
+                        state.is_paused = true;
+                    }
+                });
+        });
 
         // 2. Interactive Quick Dimension Bar (แก้ไขได้ระหว่างลาก!)
         // Docked at top-center (below prompt pill), easily reachable by second thumb/hand
         let bar_w = 420.0;
-        let bar_pos = pos2(
-            (rect.center().x - bar_w / 2.0).clamp(rect.left() + 10.0, rect.right() - bar_w - 10.0),
-            rect.top() + 72.0,
-        );
+        let bar_pos = pos2((rect.center().x - bar_w / 2.0).clamp(rect.left() + 10.0, rect.right() - bar_w - 10.0), rect.top() + 72.0);
 
-        egui::Area::new(egui::Id::new("live_drag_quick_bar_area"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(bar_pos)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::NONE
-                    .fill(Color32::from_rgba_premultiplied(18, 24, 36, 240))
-                    .stroke(Stroke::new(1.2, Color32::from_rgb(0, 160, 255)))
-                    .corner_radius(egui::CornerRadius::same(14))
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
-                            ui.label(
-                                RichText::new(format!("📏 {:.1}", state.distance))
-                                    .font(egui::FontId::proportional(12.5))
-                                    .strong()
-                                    .color(Color32::from_rgb(0, 210, 255)),
-                            );
+        egui::Area::new(egui::Id::new("live_drag_quick_bar_area")).order(egui::Order::Foreground).fixed_pos(bar_pos).show(ui.ctx(), |ui| {
+            egui::Frame::NONE
+                .fill(Color32::from_rgba_premultiplied(18, 24, 36, 240))
+                .stroke(Stroke::new(1.2, Color32::from_rgb(0, 160, 255)))
+                .corner_radius(egui::CornerRadius::same(14))
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+                        ui.label(
+                            RichText::new(format!("📏 {:.1}", state.distance))
+                                .font(egui::FontId::proportional(12.5))
+                                .strong()
+                                .color(Color32::from_rgb(0, 210, 255)),
+                        );
 
-                            for preset in [50.0, 100.0, 200.0, 500.0, 1000.0] {
-                                let label = format!("{:.0}", preset);
-                                let btn = egui::Button::new(RichText::new(label).font(egui::FontId::proportional(11.5)))
-                                    .fill(Color32::from_white_alpha(20))
-                                    .corner_radius(egui::CornerRadius::same(6))
-                                    .min_size(vec2(44.0, 24.0));
+                        for preset in [50.0, 100.0, 200.0, 500.0, 1000.0] {
+                            let label = format!("{:.0}", preset);
+                            let btn = egui::Button::new(RichText::new(label).font(egui::FontId::proportional(11.5)))
+                                .fill(Color32::from_white_alpha(20))
+                                .corner_radius(egui::CornerRadius::same(6))
+                                .min_size(vec2(44.0, 24.0));
 
-                                if ui.add(btn).clicked() {
-                                    state.distance = preset;
-                                    state.distance_input = format!("{:.1}", preset);
-                                    let rad = state.angle_rad;
-                                    state.current_point = state.base + Vec2::new(preset * rad.cos(), preset * rad.sin());
-                                    state.is_paused = true;
-                                }
-                            }
-
-                            let pause_btn = egui::Button::new(
-                                RichText::new("✏️ กำหนดขนาด")
-                                    .font(egui::FontId::proportional(11.5))
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(Color32::from_rgb(0, 100, 190))
-                            .corner_radius(egui::CornerRadius::same(6))
-                            .min_size(vec2(76.0, 24.0));
-
-                            if ui.add(pause_btn).clicked() {
+                            if ui.add(btn).clicked() {
+                                state.distance = preset;
+                                state.distance_input = format!("{:.1}", preset);
+                                let rad = state.angle_rad;
+                                state.current_point = state.base + Vec2::new(preset * rad.cos(), preset * rad.sin());
                                 state.is_paused = true;
                             }
-                        });
+                        }
+
+                        let pause_btn =
+                            egui::Button::new(RichText::new("✏️ กำหนดขนาด").font(egui::FontId::proportional(11.5)).strong().color(Color32::WHITE))
+                                .fill(Color32::from_rgb(0, 100, 190))
+                                .corner_radius(egui::CornerRadius::same(6))
+                                .min_size(vec2(76.0, 24.0));
+
+                        if ui.add(pause_btn).clicked() {
+                            state.is_paused = true;
+                        }
                     });
-            });
+                });
+        });
     } else {
         // --- WHEN PAUSED (หยุดเพื่อใส่ค่าตัวเลข) ---
         let popup_w = 260.0;
@@ -3041,148 +2987,136 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
         let py = (state.screen_pos.y - 140.0).min(rect.bottom() - popup_h - 48.0).max(rect.top() + 45.0);
         let popup_pos = pos2(px, py);
 
-        egui::Area::new(egui::Id::new("pen_drag_keypad_area"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(popup_pos)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::NONE
-                    .fill(Color32::from_rgba_premultiplied(20, 26, 38, 250))
-                    .stroke(Stroke::new(1.5, Color32::from_rgb(0, 140, 255)))
-                    .corner_radius(egui::CornerRadius::same(12))
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(popup_w - 20.0);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+        egui::Area::new(egui::Id::new("pen_drag_keypad_area")).order(egui::Order::Foreground).fixed_pos(popup_pos).show(ui.ctx(), |ui| {
+            egui::Frame::NONE
+                .fill(Color32::from_rgba_premultiplied(20, 26, 38, 250))
+                .stroke(Stroke::new(1.5, Color32::from_rgb(0, 140, 255)))
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(popup_w - 20.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
 
-                            // Header row: Title & Angle indicator
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new("📏 ระบุระยะความยาว")
-                                        .font(egui::FontId::proportional(13.0))
-                                        .strong()
-                                        .color(Color32::from_rgb(0, 210, 255)),
-                                );
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.button(RichText::new("✕").size(12.0).color(Color32::GRAY)).clicked() {
-                                        cancel = true;
-                                    }
-                                    let deg = (state.angle_rad.to_degrees() * 10.0).round() / 10.0;
-                                    ui.label(RichText::new(format!("∠ {deg}°")).font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 190, 0)));
-                                });
-                            });
-
-                            // Display value box
-                            ui.horizontal(|ui| {
-                                let box_frame = egui::Frame::NONE
-                                    .fill(Color32::from_black_alpha(200))
-                                    .stroke(Stroke::new(1.0, Color32::from_rgb(0, 180, 255)))
-                                    .corner_radius(egui::CornerRadius::same(6))
-                                    .inner_margin(egui::Margin::symmetric(8, 4));
-
-                                box_frame.show(ui, |ui| {
-                                    ui.set_width(popup_w - 62.0);
-                                    let display_str = if state.distance_input.is_empty() { "0" } else { &state.distance_input };
-                                    ui.label(RichText::new(display_str).font(egui::FontId::monospace(15.0)).strong().color(Color32::WHITE));
-                                });
-
-                                let del_btn = egui::Button::new(RichText::new("⌫").font(egui::FontId::proportional(13.0)))
-                                    .fill(Color32::from_rgb(50, 30, 35))
-                                    .corner_radius(egui::CornerRadius::same(6))
-                                    .min_size(vec2(28.0, 26.0));
-                                if ui.add(del_btn).clicked() {
-                                    state.distance_input.pop();
-                                    state.is_first_digit = false;
-                                }
-                            });
-
-                            // Quick preset increments
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
-                                for inc in [50.0, 100.0, 500.0, 1000.0] {
-                                    let label = format!("+{:.0}", inc);
-                                    let btn = egui::Button::new(RichText::new(label).font(egui::FontId::proportional(11.0)))
-                                        .fill(Color32::from_white_alpha(20))
-                                        .corner_radius(egui::CornerRadius::same(5))
-                                        .min_size(vec2(44.0, 22.0));
-                                    if ui.add(btn).clicked() {
-                                        let current = state.distance_input.trim().parse::<f64>().unwrap_or(state.distance);
-                                        state.distance_input = format!("{:.1}", current + inc);
-                                        state.is_first_digit = false;
-                                    }
-                                }
-                            });
-
-                            // Numpad 4x3
-                            let num_buttons = [
-                                ["7", "8", "9"],
-                                ["4", "5", "6"],
-                                ["1", "2", "3"],
-                                ["0", ".", "C"],
-                            ];
-                            let cell_w = (popup_w - 30.0) / 3.0;
-                            for row in num_buttons {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
-                                    for digit in row {
-                                        let btn = egui::Button::new(RichText::new(digit).font(egui::FontId::proportional(14.0)))
-                                            .fill(Color32::from_white_alpha(25))
-                                            .corner_radius(egui::CornerRadius::same(6))
-                                            .min_size(vec2(cell_w, 28.0));
-                                        if ui.add(btn).clicked() {
-                                            if digit == "C" {
-                                                state.distance_input.clear();
-                                                state.is_first_digit = false;
-                                            } else if digit == "." {
-                                                if !state.distance_input.contains('.') {
-                                                    state.distance_input.push('.');
-                                                    state.is_first_digit = false;
-                                                }
-                                            } else {
-                                                if state.is_first_digit {
-                                                    state.distance_input.clear();
-                                                    state.is_first_digit = false;
-                                                }
-                                                state.distance_input.push_str(digit);
-                                            }
-                                        }
-                                    }
-                                });
-                            }
-
-                            ui.add_space(3.0);
-                            // Action buttons: Confirm and Cancel
-                            ui.horizontal(|ui| {
-                                let ok_btn = egui::Button::new(
-                                    RichText::new("↵ ตกลง / วางเส้น")
-                                        .font(egui::FontId::proportional(13.0))
-                                        .strong()
-                                        .color(Color32::WHITE),
-                                )
-                                .fill(Color32::from_rgb(0, 140, 75))
-                                .corner_radius(egui::CornerRadius::same(6))
-                                .min_size(vec2(popup_w - 75.0, 32.0));
-
-                                if ui.add(ok_btn).clicked() {
-                                    confirm = true;
-                                }
-
-                                let esc_btn = egui::Button::new(
-                                    RichText::new("✕")
-                                        .font(egui::FontId::proportional(13.0))
-                                        .color(Color32::from_rgb(255, 140, 140)),
-                                )
-                                .fill(Color32::from_rgb(60, 25, 30))
-                                .corner_radius(egui::CornerRadius::same(6))
-                                .min_size(vec2(38.0, 32.0));
-
-                                if ui.add(esc_btn).clicked() {
+                        // Header row: Title & Angle indicator
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("📏 ระบุระยะความยาว")
+                                    .font(egui::FontId::proportional(13.0))
+                                    .strong()
+                                    .color(Color32::from_rgb(0, 210, 255)),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button(RichText::new("✕").size(12.0).color(Color32::GRAY)).clicked() {
                                     cancel = true;
                                 }
+                                let deg = (state.angle_rad.to_degrees() * 10.0).round() / 10.0;
+                                ui.label(
+                                    RichText::new(format!("∠ {deg}°")).font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 190, 0)),
+                                );
                             });
                         });
+
+                        // Display value box
+                        ui.horizontal(|ui| {
+                            let box_frame = egui::Frame::NONE
+                                .fill(Color32::from_black_alpha(200))
+                                .stroke(Stroke::new(1.0, Color32::from_rgb(0, 180, 255)))
+                                .corner_radius(egui::CornerRadius::same(6))
+                                .inner_margin(egui::Margin::symmetric(8, 4));
+
+                            box_frame.show(ui, |ui| {
+                                ui.set_width(popup_w - 62.0);
+                                let display_str = if state.distance_input.is_empty() { "0" } else { &state.distance_input };
+                                ui.label(RichText::new(display_str).font(egui::FontId::monospace(15.0)).strong().color(Color32::WHITE));
+                            });
+
+                            let del_btn = egui::Button::new(RichText::new("⌫").font(egui::FontId::proportional(13.0)))
+                                .fill(Color32::from_rgb(50, 30, 35))
+                                .corner_radius(egui::CornerRadius::same(6))
+                                .min_size(vec2(28.0, 26.0));
+                            if ui.add(del_btn).clicked() {
+                                state.distance_input.pop();
+                                state.is_first_digit = false;
+                            }
+                        });
+
+                        // Quick preset increments
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
+                            for inc in [50.0, 100.0, 500.0, 1000.0] {
+                                let label = format!("+{:.0}", inc);
+                                let btn = egui::Button::new(RichText::new(label).font(egui::FontId::proportional(11.0)))
+                                    .fill(Color32::from_white_alpha(20))
+                                    .corner_radius(egui::CornerRadius::same(5))
+                                    .min_size(vec2(44.0, 22.0));
+                                if ui.add(btn).clicked() {
+                                    let current = state.distance_input.trim().parse::<f64>().unwrap_or(state.distance);
+                                    state.distance_input = format!("{:.1}", current + inc);
+                                    state.is_first_digit = false;
+                                }
+                            }
+                        });
+
+                        // Numpad 4x3
+                        let num_buttons = [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], ["0", ".", "C"]];
+                        let cell_w = (popup_w - 30.0) / 3.0;
+                        for row in num_buttons {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
+                                for digit in row {
+                                    let btn = egui::Button::new(RichText::new(digit).font(egui::FontId::proportional(14.0)))
+                                        .fill(Color32::from_white_alpha(25))
+                                        .corner_radius(egui::CornerRadius::same(6))
+                                        .min_size(vec2(cell_w, 28.0));
+                                    if ui.add(btn).clicked() {
+                                        if digit == "C" {
+                                            state.distance_input.clear();
+                                            state.is_first_digit = false;
+                                        } else if digit == "." {
+                                            if !state.distance_input.contains('.') {
+                                                state.distance_input.push('.');
+                                                state.is_first_digit = false;
+                                            }
+                                        } else {
+                                            if state.is_first_digit {
+                                                state.distance_input.clear();
+                                                state.is_first_digit = false;
+                                            }
+                                            state.distance_input.push_str(digit);
+                                        }
+                                    }
+                                }
+                            });
+                        }
+
+                        ui.add_space(3.0);
+                        // Action buttons: Confirm and Cancel
+                        ui.horizontal(|ui| {
+                            let ok_btn = egui::Button::new(
+                                RichText::new("↵ ตกลง / วางเส้น").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE),
+                            )
+                            .fill(Color32::from_rgb(0, 140, 75))
+                            .corner_radius(egui::CornerRadius::same(6))
+                            .min_size(vec2(popup_w - 75.0, 32.0));
+
+                            if ui.add(ok_btn).clicked() {
+                                confirm = true;
+                            }
+
+                            let esc_btn =
+                                egui::Button::new(RichText::new("✕").font(egui::FontId::proportional(13.0)).color(Color32::from_rgb(255, 140, 140)))
+                                    .fill(Color32::from_rgb(60, 25, 30))
+                                    .corner_radius(egui::CornerRadius::same(6))
+                                    .min_size(vec2(38.0, 32.0));
+
+                            if ui.add(esc_btn).clicked() {
+                                cancel = true;
+                            }
+                        });
                     });
-            });
+                });
+        });
     }
 
     if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -3230,88 +3164,64 @@ fn mobile_bottom_bar(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let bar_h = 48.0;
     let bar_rect = Rect::from_min_size(pos2(rect.left(), rect.bottom() - bar_h), vec2(rect.width(), bar_h));
 
-    egui::Area::new(egui::Id::new("phone_bottom_bar_area"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(bar_rect.min)
-        .show(ui.ctx(), |ui| {
-            ui.set_width(bar_rect.width());
-            ui.set_height(bar_rect.height());
+    egui::Area::new(egui::Id::new("phone_bottom_bar_area")).order(egui::Order::Foreground).fixed_pos(bar_rect.min).show(ui.ctx(), |ui| {
+        ui.set_width(bar_rect.width());
+        ui.set_height(bar_rect.height());
 
-            let bg = Color32::from_rgba_premultiplied(16, 20, 28, 245);
-            let stroke = Stroke::new(1.0, Color32::from_white_alpha(35));
+        let bg = Color32::from_rgba_premultiplied(16, 20, 28, 245);
+        let stroke = Stroke::new(1.0, Color32::from_white_alpha(35));
 
-            egui::Frame::NONE
-                .fill(bg)
-                .stroke(stroke)
-                .inner_margin(egui::Margin::symmetric(10, 6))
-                .show(ui, |ui| {
-                    ui.horizontal_centered(|ui| {
-                        let btn_w = ((bar_rect.width() - 36.0) / 4.0).clamp(55.0, 110.0);
-                        let btn_h = 32.0;
+        egui::Frame::NONE.fill(bg).stroke(stroke).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                let btn_w = ((bar_rect.width() - 36.0) / 4.0).clamp(55.0, 110.0);
+                let btn_h = 32.0;
 
-                        // 1. Pan / Draw Toggle
-                        let is_pan = app.canvas.touch_nav_mode == TouchNavMode::Pan;
-                        let (pan_label, pan_icon) = if is_pan {
-                            ("✋ Pan", Color32::from_rgb(0, 190, 255))
-                        } else {
-                            ("✏️ Draw", Color32::from_rgb(0, 230, 140))
-                        };
-                        let pan_btn = egui::Button::new(
-                            RichText::new(pan_label)
-                                .font(egui::FontId::proportional(12.5))
-                                .strong()
-                                .color(pan_icon),
-                        )
-                        .min_size(vec2(btn_w, btn_h))
-                        .fill(if is_pan { Color32::from_rgb(18, 45, 75) } else { Color32::from_rgb(18, 55, 40) });
+                // 1. Pan / Draw Toggle
+                let is_pan = app.canvas.touch_nav_mode == TouchNavMode::Pan;
+                let (pan_label, pan_icon) =
+                    if is_pan { ("✋ Pan", Color32::from_rgb(0, 190, 255)) } else { ("✏️ Draw", Color32::from_rgb(0, 230, 140)) };
+                let pan_btn = egui::Button::new(RichText::new(pan_label).font(egui::FontId::proportional(12.5)).strong().color(pan_icon))
+                    .min_size(vec2(btn_w, btn_h))
+                    .fill(if is_pan { Color32::from_rgb(18, 45, 75) } else { Color32::from_rgb(18, 55, 40) });
 
-                        if ui.add(pan_btn).on_hover_text("Toggle touch between 1-Finger Pan and Draw").clicked() {
-                            app.canvas.touch_nav_mode = if is_pan { TouchNavMode::Draw } else { TouchNavMode::Pan };
-                        }
+                if ui.add(pan_btn).on_hover_text("Toggle touch between 1-Finger Pan and Draw").clicked() {
+                    app.canvas.touch_nav_mode = if is_pan { TouchNavMode::Draw } else { TouchNavMode::Pan };
+                }
 
-                        // 2. Measure / Dist
-                        let dist_btn = egui::Button::new(
-                            RichText::new("📏 Dist")
-                                .font(egui::FontId::proportional(12.5))
-                                .color(t.text),
-                        )
-                        .min_size(vec2(btn_w, btn_h))
-                        .fill(Color32::from_white_alpha(20));
+                // 2. Measure / Dist
+                let dist_btn = egui::Button::new(RichText::new("📏 Dist").font(egui::FontId::proportional(12.5)).color(t.text))
+                    .min_size(vec2(btn_w, btn_h))
+                    .fill(Color32::from_white_alpha(20));
 
-                        if ui.add(dist_btn).on_hover_text("Measure Distance (คำสั่งวัดระยะ)").clicked() {
-                            app.start("dist");
-                        }
+                if ui.add(dist_btn).on_hover_text("Measure Distance (คำสั่งวัดระยะ)").clicked() {
+                    app.start("dist");
+                }
 
-                        // 3. Zoom Fit
-                        let fit_btn = egui::Button::new(
-                            RichText::new("⛶ Fit")
-                                .font(egui::FontId::proportional(12.5))
-                                .color(t.text),
-                        )
-                        .min_size(vec2(btn_w, btn_h))
-                        .fill(Color32::from_white_alpha(20));
+                // 3. Zoom Fit
+                let fit_btn = egui::Button::new(RichText::new("⛶ Fit").font(egui::FontId::proportional(12.5)).color(t.text))
+                    .min_size(vec2(btn_w, btn_h))
+                    .fill(Color32::from_white_alpha(20));
 
-                        if ui.add(fit_btn).on_hover_text("Zoom Extents (ขยายพอดีหน้าจอ)").clicked() {
-                            let _ = app.session.zoom_extents();
-                        }
+                if ui.add(fit_btn).on_hover_text("Zoom Extents (ขยายพอดีหน้าจอ)").clicked() {
+                    let _ = app.session.zoom_extents();
+                }
 
-                        // 4. Tools Sheet
-                        let is_sheet_open = app.canvas.show_mobile_tools_sheet;
-                        let tools_btn = egui::Button::new(
-                            RichText::new("▦ Tools")
-                                .font(egui::FontId::proportional(12.5))
-                                .strong()
-                                .color(if is_sheet_open { Color32::from_rgb(0, 200, 255) } else { Color32::WHITE }),
-                        )
-                        .min_size(vec2(btn_w, btn_h))
-                        .fill(if is_sheet_open { Color32::from_rgb(0, 80, 160) } else { Color32::from_white_alpha(25) });
+                // 4. Tools Sheet
+                let is_sheet_open = app.canvas.show_mobile_tools_sheet;
+                let tools_btn = egui::Button::new(RichText::new("▦ Tools").font(egui::FontId::proportional(12.5)).strong().color(if is_sheet_open {
+                    Color32::from_rgb(0, 200, 255)
+                } else {
+                    Color32::WHITE
+                }))
+                .min_size(vec2(btn_w, btn_h))
+                .fill(if is_sheet_open { Color32::from_rgb(0, 80, 160) } else { Color32::from_white_alpha(25) });
 
-                        if ui.add(tools_btn).on_hover_text("Open Mobile Tools Sheet (เปิดถาดเครื่องมือ)").clicked() {
-                            app.canvas.show_mobile_tools_sheet = !app.canvas.show_mobile_tools_sheet;
-                        }
-                    });
-                });
+                if ui.add(tools_btn).on_hover_text("Open Mobile Tools Sheet (เปิดถาดเครื่องมือ)").clicked() {
+                    app.canvas.show_mobile_tools_sheet = !app.canvas.show_mobile_tools_sheet;
+                }
+            });
         });
+    });
 }
 
 fn mobile_tools_sheet(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -3320,99 +3230,102 @@ fn mobile_tools_sheet(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let sheet_h = 320.0;
     let pos = pos2(rect.center().x - sheet_w / 2.0, rect.bottom() - sheet_h - 52.0);
 
-    egui::Area::new(egui::Id::new("phone_tools_sheet_area"))
-        .order(egui::Order::Tooltip)
-        .fixed_pos(pos)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_rgba_premultiplied(18, 22, 32, 250))
-                .stroke(Stroke::new(1.5, Color32::from_rgb(0, 160, 240)))
-                .corner_radius(egui::CornerRadius::same(14))
-                .inner_margin(egui::Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(sheet_w - 28.0);
-                    ui.vertical(|ui| {
-                        // Title row
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("เครื่องมือเขียนแบบ (Mobile CAD Tools)")
-                                    .font(egui::FontId::proportional(14.0))
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            );
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button(RichText::new("✕ ปิด").size(12.0).color(t.text_dim)).clicked() {
+    egui::Area::new(egui::Id::new("phone_tools_sheet_area")).order(egui::Order::Tooltip).fixed_pos(pos).show(ui.ctx(), |ui| {
+        egui::Frame::NONE
+            .fill(Color32::from_rgba_premultiplied(18, 22, 32, 250))
+            .stroke(Stroke::new(1.5, Color32::from_rgb(0, 160, 240)))
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::same(14))
+            .show(ui, |ui| {
+                ui.set_width(sheet_w - 28.0);
+                ui.vertical(|ui| {
+                    // Title row
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("เครื่องมือเขียนแบบ (Mobile CAD Tools)").font(egui::FontId::proportional(14.0)).strong().color(Color32::WHITE),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("✕ ปิด").size(12.0).color(t.text_dim)).clicked() {
+                                app.canvas.show_mobile_tools_sheet = false;
+                            }
+                        });
+                    });
+                    ui.separator();
+                    ui.add_space(4.0);
+
+                    egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                        // Section: วาดรูปทรง (Draw)
+                        ui.label(RichText::new("วาดรูปทรง (Draw)").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(0, 190, 255)));
+                        let draw_tools = [
+                            ("📏 Line", "line", "เส้นตรง (Line)"),
+                            ("〰️ Pline", "pline", "โพลีไลน์ (Polyline)"),
+                            ("⭕ Circle", "circle", "วงกลม (Circle)"),
+                            ("▭ Rect", "rectang", "สี่เหลี่ยม (Rectangle)"),
+                            ("⌒ Arc", "arc", "ส่วนโค้ง (Arc)"),
+                        ];
+                        ui.horizontal_wrapped(|ui| {
+                            for (label, cmd, tip) in draw_tools {
+                                if ui.add(egui::Button::new(RichText::new(label).size(12.0)).min_size(vec2(72.0, 32.0))).on_hover_text(tip).clicked()
+                                {
+                                    app.start(cmd);
+                                    app.canvas.touch_nav_mode = TouchNavMode::Draw;
                                     app.canvas.show_mobile_tools_sheet = false;
                                 }
-                            });
+                            }
                         });
-                        ui.separator();
-                        ui.add_space(4.0);
 
-                        egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                            // Section: วาดรูปทรง (Draw)
-                            ui.label(RichText::new("วาดรูปทรง (Draw)").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(0, 190, 255)));
-                            let draw_tools = [
-                                ("📏 Line", "line", "เส้นตรง (Line)"),
-                                ("〰️ Pline", "pline", "โพลีไลน์ (Polyline)"),
-                                ("⭕ Circle", "circle", "วงกลม (Circle)"),
-                                ("▭ Rect", "rectang", "สี่เหลี่ยม (Rectangle)"),
-                                ("⌒ Arc", "arc", "ส่วนโค้ง (Arc)"),
-                            ];
-                            ui.horizontal_wrapped(|ui| {
-                                for (label, cmd, tip) in draw_tools {
-                                    if ui.add(egui::Button::new(RichText::new(label).size(12.0)).min_size(vec2(72.0, 32.0))).on_hover_text(tip).clicked() {
+                        ui.add_space(8.0);
+                        // Section: แก้ไข (Modify)
+                        ui.label(
+                            RichText::new("แก้ไข & ดัดแปลง (Modify)").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 180, 0)),
+                        );
+                        let mod_tools = [
+                            ("✂️ Trim", "trim", "ตัดเส้น (Trim)"),
+                            ("🗑 Erase", "erase", "ลบวัตถุ (Erase)"),
+                            ("↔️ Offset", "offset", "สร้างเส้นขนาน (Offset)"),
+                            ("✥ Move", "move", "ย้ายวัตถุ (Move)"),
+                            ("❐ Copy", "copy", "คัดลอก (Copy)"),
+                        ];
+                        ui.horizontal_wrapped(|ui| {
+                            for (label, cmd, tip) in mod_tools {
+                                if ui.add(egui::Button::new(RichText::new(label).size(12.0)).min_size(vec2(72.0, 32.0))).on_hover_text(tip).clicked()
+                                {
+                                    app.start(cmd);
+                                    app.canvas.show_mobile_tools_sheet = false;
+                                }
+                            }
+                        });
+
+                        ui.add_space(8.0);
+                        // Section: กำหนดขนาด & อื่นๆ
+                        ui.label(
+                            RichText::new("กำกับขนาด & เลเยอร์ (Dim & Layers)")
+                                .font(egui::FontId::proportional(11.5))
+                                .color(Color32::from_rgb(0, 230, 140)),
+                        );
+                        let other_tools = [
+                            ("📐 Dim", "dimlinear", "บอกขนาดเชิงเส้น (Dimension)"),
+                            ("🅰️ Text", "text", "เขียนตัวหนังสือ (Text)"),
+                            ("📑 Layers", "layer", "ตัวจัดการเลเยอร์ (Layers)"),
+                            ("↶ Cancel", "cancel", "ยกเลิกคำสั่ง (Esc)"),
+                        ];
+                        ui.horizontal_wrapped(|ui| {
+                            for (label, cmd, tip) in other_tools {
+                                if ui.add(egui::Button::new(RichText::new(label).size(12.0)).min_size(vec2(72.0, 32.0))).on_hover_text(tip).clicked()
+                                {
+                                    if cmd == "cancel" {
+                                        app.session.cancel();
+                                    } else {
                                         app.start(cmd);
-                                        app.canvas.touch_nav_mode = TouchNavMode::Draw;
-                                        app.canvas.show_mobile_tools_sheet = false;
                                     }
+                                    app.canvas.show_mobile_tools_sheet = false;
                                 }
-                            });
-
-                            ui.add_space(8.0);
-                            // Section: แก้ไข (Modify)
-                            ui.label(RichText::new("แก้ไข & ดัดแปลง (Modify)").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 180, 0)));
-                            let mod_tools = [
-                                ("✂️ Trim", "trim", "ตัดเส้น (Trim)"),
-                                ("🗑 Erase", "erase", "ลบวัตถุ (Erase)"),
-                                ("↔️ Offset", "offset", "สร้างเส้นขนาน (Offset)"),
-                                ("✥ Move", "move", "ย้ายวัตถุ (Move)"),
-                                ("❐ Copy", "copy", "คัดลอก (Copy)"),
-                            ];
-                            ui.horizontal_wrapped(|ui| {
-                                for (label, cmd, tip) in mod_tools {
-                                    if ui.add(egui::Button::new(RichText::new(label).size(12.0)).min_size(vec2(72.0, 32.0))).on_hover_text(tip).clicked() {
-                                        app.start(cmd);
-                                        app.canvas.show_mobile_tools_sheet = false;
-                                    }
-                                }
-                            });
-
-                            ui.add_space(8.0);
-                            // Section: กำหนดขนาด & อื่นๆ
-                            ui.label(RichText::new("กำกับขนาด & เลเยอร์ (Dim & Layers)").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(0, 230, 140)));
-                            let other_tools = [
-                                ("📐 Dim", "dimlinear", "บอกขนาดเชิงเส้น (Dimension)"),
-                                ("🅰️ Text", "text", "เขียนตัวหนังสือ (Text)"),
-                                ("📑 Layers", "layer", "ตัวจัดการเลเยอร์ (Layers)"),
-                                ("↶ Cancel", "cancel", "ยกเลิกคำสั่ง (Esc)"),
-                            ];
-                            ui.horizontal_wrapped(|ui| {
-                                for (label, cmd, tip) in other_tools {
-                                    if ui.add(egui::Button::new(RichText::new(label).size(12.0)).min_size(vec2(72.0, 32.0))).on_hover_text(tip).clicked() {
-                                        if cmd == "cancel" {
-                                            app.session.cancel();
-                                        } else {
-                                            app.start(cmd);
-                                        }
-                                        app.canvas.show_mobile_tools_sheet = false;
-                                    }
-                                }
-                            });
+                            }
                         });
                     });
                 });
-        });
+            });
+    });
 }
 
 fn touch_prompt_pill(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -3423,64 +3336,46 @@ fn touch_prompt_pill(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
 
     // Centered at top of canvas, below the top bar
     let w = ((msg.len() as f32 * 8.5) + 120.0).clamp(210.0, 520.0);
-    let pos = pos2(
-        (rect.center().x - w / 2.0).clamp(rect.left() + 60.0, (rect.right() - w - 10.0).max(rect.left() + 60.0)),
-        rect.top() + 38.0,
-    );
+    let pos = pos2((rect.center().x - w / 2.0).clamp(rect.left() + 60.0, (rect.right() - w - 10.0).max(rect.left() + 60.0)), rect.top() + 38.0);
 
-    egui::Area::new(egui::Id::new("touch_prompt_pill_area"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(pos)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_rgba_premultiplied(18, 24, 38, 245))
-                .stroke(Stroke::new(1.2, Color32::from_rgb(0, 160, 255)))
-                .corner_radius(egui::CornerRadius::same(16))
-                .inner_margin(egui::Margin::symmetric(10, 5))
-                .show(ui, |ui| {
-                    ui.set_width(w - 20.0);
-                    ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new("📍").font(egui::FontId::proportional(13.0)));
-                        ui.label(
-                            RichText::new(msg)
-                                .font(egui::FontId::proportional(12.0))
-                                .strong()
-                                .color(Color32::WHITE),
-                        );
+    egui::Area::new(egui::Id::new("touch_prompt_pill_area")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
+        egui::Frame::NONE
+            .fill(Color32::from_rgba_premultiplied(18, 24, 38, 245))
+            .stroke(Stroke::new(1.2, Color32::from_rgb(0, 160, 255)))
+            .corner_radius(egui::CornerRadius::same(16))
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.set_width(w - 20.0);
+                ui.horizontal_centered(|ui| {
+                    ui.label(RichText::new("📍").font(egui::FontId::proportional(13.0)));
+                    ui.label(RichText::new(msg).font(egui::FontId::proportional(12.0)).strong().color(Color32::WHITE));
 
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let cancel_btn = egui::Button::new(
-                                RichText::new("✕")
-                                    .font(egui::FontId::proportional(11.5))
-                                    .color(Color32::from_rgb(255, 140, 140)),
-                            )
-                            .fill(Color32::from_rgb(60, 20, 25))
-                            .corner_radius(egui::CornerRadius::same(8))
-                            .min_size(vec2(24.0, 22.0));
-
-                            if ui.add(cancel_btn).on_hover_text("ยกเลิกคำสั่ง (Cancel / Esc)").clicked() {
-                                cancel = true;
-                            }
-
-                            if prompt.base.is_some() {
-                                let done_btn = egui::Button::new(
-                                    RichText::new("↵ เสร็จ")
-                                        .font(egui::FontId::proportional(11.5))
-                                        .strong()
-                                        .color(Color32::WHITE),
-                                )
-                                .fill(Color32::from_rgb(0, 130, 70))
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let cancel_btn =
+                            egui::Button::new(RichText::new("✕").font(egui::FontId::proportional(11.5)).color(Color32::from_rgb(255, 140, 140)))
+                                .fill(Color32::from_rgb(60, 20, 25))
                                 .corner_radius(egui::CornerRadius::same(8))
-                                .min_size(vec2(48.0, 22.0));
+                                .min_size(vec2(24.0, 22.0));
 
-                                if ui.add(done_btn).on_hover_text("เสร็จสิ้นการเขียน (Done / Enter)").clicked() {
-                                    enter = true;
-                                }
+                        if ui.add(cancel_btn).on_hover_text("ยกเลิกคำสั่ง (Cancel / Esc)").clicked() {
+                            cancel = true;
+                        }
+
+                        if prompt.base.is_some() {
+                            let done_btn =
+                                egui::Button::new(RichText::new("↵ เสร็จ").font(egui::FontId::proportional(11.5)).strong().color(Color32::WHITE))
+                                    .fill(Color32::from_rgb(0, 130, 70))
+                                    .corner_radius(egui::CornerRadius::same(8))
+                                    .min_size(vec2(48.0, 22.0));
+
+                            if ui.add(done_btn).on_hover_text("เสร็จสิ้นการเขียน (Done / Enter)").clicked() {
+                                enter = true;
                             }
-                        });
+                        }
                     });
                 });
-        });
+            });
+    });
 
     if cancel {
         app.session.cancel();
@@ -3495,121 +3390,119 @@ fn tablet_pencil_palette(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let t = Tokens::get();
     let pos = pos2(rect.left() + 10.0, rect.top() + 50.0);
 
-    egui::Area::new(egui::Id::new("tablet_pencil_palette_area"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(pos)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_rgba_premultiplied(18, 22, 32, 240))
-                .stroke(Stroke::new(1.2, Color32::from_rgb(0, 150, 255)))
-                .corner_radius(egui::CornerRadius::same(14))
-                .inner_margin(egui::Margin::symmetric(4, 7))
-                .show(ui, |ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+    egui::Area::new(egui::Id::new("tablet_pencil_palette_area")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
+        egui::Frame::NONE
+            .fill(Color32::from_rgba_premultiplied(18, 22, 32, 240))
+            .stroke(Stroke::new(1.2, Color32::from_rgb(0, 150, 255)))
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::symmetric(4, 7))
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
 
-                        // Header / Pen badge
-                        ui.label(RichText::new("✏️").font(egui::FontId::proportional(14.0)).color(Color32::from_rgb(0, 210, 255)));
-                        ui.add_space(2.0);
+                    // Header / Pen badge
+                    ui.label(RichText::new("✏️").font(egui::FontId::proportional(14.0)).color(Color32::from_rgb(0, 210, 255)));
+                    ui.add_space(2.0);
 
-                        let is_prompting = app.session.prompting();
-                        let is_pan = app.canvas.touch_nav_mode == TouchNavMode::Pan;
+                    let is_prompting = app.session.prompting();
+                    let is_pan = app.canvas.touch_nav_mode == TouchNavMode::Pan;
 
-                        // 1. Select / Cancel
-                        let sel_btn = egui::Button::new(
-                            RichText::new("↖")
-                                .font(egui::FontId::proportional(16.0))
-                                .color(if !is_prompting && !is_pan { Color32::WHITE } else { t.text }),
-                        )
-                        .min_size(vec2(38.0, 34.0))
-                        .corner_radius(egui::CornerRadius::same(8))
-                        .fill(if !is_prompting && !is_pan { Color32::from_rgb(0, 110, 220) } else { Color32::from_white_alpha(15) });
+                    // 1. Select / Cancel
+                    let sel_btn = egui::Button::new(RichText::new("↖").font(egui::FontId::proportional(16.0)).color(if !is_prompting && !is_pan {
+                        Color32::WHITE
+                    } else {
+                        t.text
+                    }))
+                    .min_size(vec2(38.0, 34.0))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .fill(if !is_prompting && !is_pan {
+                        Color32::from_rgb(0, 110, 220)
+                    } else {
+                        Color32::from_white_alpha(15)
+                    });
 
-                        if ui.add(sel_btn).on_hover_text("เลือก / ปล่อยคำสั่ง (Select / Esc)").clicked() {
-                            app.session.cancel();
-                            app.canvas.touch_nav_mode = TouchNavMode::Draw;
-                        }
+                    if ui.add(sel_btn).on_hover_text("เลือก / ปล่อยคำสั่ง (Select / Esc)").clicked() {
+                        app.session.cancel();
+                        app.canvas.touch_nav_mode = TouchNavMode::Draw;
+                    }
 
-                        // 2. Pan Mode toggle
-                        let pan_btn = egui::Button::new(
-                            RichText::new("✋")
-                                .font(egui::FontId::proportional(15.0))
-                                .color(if is_pan { Color32::from_rgb(0, 220, 255) } else { t.text }),
-                        )
-                        .min_size(vec2(38.0, 34.0))
-                        .corner_radius(egui::CornerRadius::same(8))
-                        .fill(if is_pan { Color32::from_rgb(18, 60, 100) } else { Color32::from_white_alpha(15) });
+                    // 2. Pan Mode toggle
+                    let pan_btn = egui::Button::new(RichText::new("✋").font(egui::FontId::proportional(15.0)).color(if is_pan {
+                        Color32::from_rgb(0, 220, 255)
+                    } else {
+                        t.text
+                    }))
+                    .min_size(vec2(38.0, 34.0))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .fill(if is_pan { Color32::from_rgb(18, 60, 100) } else { Color32::from_white_alpha(15) });
 
-                        if ui.add(pan_btn).on_hover_text("สลับโหมดเลื่อนหน้าจอ (1-Finger Pan)").clicked() {
-                            app.canvas.touch_nav_mode = if is_pan { TouchNavMode::Draw } else { TouchNavMode::Pan };
-                        }
+                    if ui.add(pan_btn).on_hover_text("สลับโหมดเลื่อนหน้าจอ (1-Finger Pan)").clicked() {
+                        app.canvas.touch_nav_mode = if is_pan { TouchNavMode::Draw } else { TouchNavMode::Pan };
+                    }
 
-                        // 3. Zoom Extents / Fit
-                        let fit_btn = egui::Button::new(
-                            RichText::new("⛶")
-                                .font(egui::FontId::proportional(15.0))
-                                .color(t.text),
-                        )
+                    // 3. Zoom Extents / Fit
+                    let fit_btn = egui::Button::new(RichText::new("⛶").font(egui::FontId::proportional(15.0)).color(t.text))
                         .min_size(vec2(38.0, 34.0))
                         .corner_radius(egui::CornerRadius::same(8))
                         .fill(Color32::from_white_alpha(15));
 
-                        if ui.add(fit_btn).on_hover_text("ซูมพอดีหน้าจอ (Zoom Extents)").clicked() {
-                            let _ = app.session.zoom_extents();
-                        }
+                    if ui.add(fit_btn).on_hover_text("ซูมพอดีหน้าจอ (Zoom Extents)").clicked() {
+                        let _ = app.session.zoom_extents();
+                    }
 
-                        ui.separator();
+                    ui.separator();
 
-                        // 4. Drawing Tools
-                        let pencil_tools = [
-                            ("📏", "line", "เส้นตรง (Line)"),
-                            ("〰️", "pline", "โพลีไลน์ (Polyline)"),
-                            ("⭕", "circle", "วงกลม (Circle)"),
-                            ("▭", "rectang", "สี่เหลี่ยม (Rectangle)"),
-                            ("✂️", "trim", "ตัดเส้น (Trim)"),
-                            ("🗑", "erase", "ลบวัตถุ (Erase)"),
-                            ("📐", "dimlinear", "บอกขนาด (Dimension)"),
-                        ];
+                    // 4. Drawing Tools
+                    let pencil_tools = [
+                        ("📏", "line", "เส้นตรง (Line)"),
+                        ("〰️", "pline", "โพลีไลน์ (Polyline)"),
+                        ("⭕", "circle", "วงกลม (Circle)"),
+                        ("▭", "rectang", "สี่เหลี่ยม (Rectangle)"),
+                        ("✂️", "trim", "ตัดเส้น (Trim)"),
+                        ("🗑", "erase", "ลบวัตถุ (Erase)"),
+                        ("📐", "dimlinear", "บอกขนาด (Dimension)"),
+                    ];
 
-                        let running_cmd = app.session.running.as_ref().map(|r| r.id.to_lowercase());
-                        for (icon, cmd, tip) in pencil_tools {
-                            let is_active = running_cmd.as_deref() == Some(cmd);
-                            let btn = egui::Button::new(
-                                RichText::new(icon)
-                                    .font(egui::FontId::proportional(15.0))
-                                    .color(if is_active { Color32::WHITE } else { t.text }),
-                            )
-                            .min_size(vec2(38.0, 34.0))
-                            .corner_radius(egui::CornerRadius::same(8))
-                            .stroke(if is_active { Stroke::new(1.2, Color32::from_rgb(0, 200, 255)) } else { Stroke::NONE })
-                            .fill(if is_active { Color32::from_rgb(0, 100, 200) } else { Color32::from_white_alpha(15) });
-
-                            if ui.add(btn).on_hover_text(tip).clicked() {
-                                app.start(cmd);
-                                app.canvas.touch_nav_mode = TouchNavMode::Draw;
-                            }
-                        }
-
-                        ui.add_space(2.0);
-                        ui.separator();
-
-                        // All Tools Drawer Toggle
-                        let is_drawer_open = app.canvas.show_tablet_tools_drawer;
-                        let all_btn = egui::Button::new(
-                            RichText::new("▦")
-                                .font(egui::FontId::proportional(15.0))
-                                .color(if is_drawer_open { Color32::from_rgb(0, 220, 150) } else { t.text_dim }),
-                        )
+                    let running_cmd = app.session.running.as_ref().map(|r| r.id.to_lowercase());
+                    for (icon, cmd, tip) in pencil_tools {
+                        let is_active = running_cmd.as_deref() == Some(cmd);
+                        let btn = egui::Button::new(RichText::new(icon).font(egui::FontId::proportional(15.0)).color(if is_active {
+                            Color32::WHITE
+                        } else {
+                            t.text
+                        }))
                         .min_size(vec2(38.0, 34.0))
                         .corner_radius(egui::CornerRadius::same(8))
-                        .fill(if is_drawer_open { Color32::from_rgb(0, 70, 50) } else { Color32::from_white_alpha(15) });
+                        .stroke(if is_active { Stroke::new(1.2, Color32::from_rgb(0, 200, 255)) } else { Stroke::NONE })
+                        .fill(if is_active { Color32::from_rgb(0, 100, 200) } else { Color32::from_white_alpha(15) });
 
-                        if ui.add(all_btn).on_hover_text("เปิดแคตตาล็อกเครื่องมือทั้งหมด (All Tool Sets)").clicked() {
-                            app.canvas.show_tablet_tools_drawer = !app.canvas.show_tablet_tools_drawer;
+                        if ui.add(btn).on_hover_text(tip).clicked() {
+                            app.start(cmd);
+                            app.canvas.touch_nav_mode = TouchNavMode::Draw;
                         }
-                    });
+                    }
+
+                    ui.add_space(2.0);
+                    ui.separator();
+
+                    // All Tools Drawer Toggle
+                    let is_drawer_open = app.canvas.show_tablet_tools_drawer;
+                    let all_btn = egui::Button::new(RichText::new("▦").font(egui::FontId::proportional(15.0)).color(if is_drawer_open {
+                        Color32::from_rgb(0, 220, 150)
+                    } else {
+                        t.text_dim
+                    }))
+                    .min_size(vec2(38.0, 34.0))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .fill(if is_drawer_open { Color32::from_rgb(0, 70, 50) } else { Color32::from_white_alpha(15) });
+
+                    if ui.add(all_btn).on_hover_text("เปิดแคตตาล็อกเครื่องมือทั้งหมด (All Tool Sets)").clicked()
+                    {
+                        app.canvas.show_tablet_tools_drawer = !app.canvas.show_tablet_tools_drawer;
+                    }
                 });
-        });
+            });
+    });
 }
 
 fn tablet_osnap_chips(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -3620,69 +3513,66 @@ fn tablet_osnap_chips(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     );
     use cadcraft_engine::snap::mode;
 
-    egui::Area::new(egui::Id::new("tablet_osnap_chips_area"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(pos)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_rgba_premultiplied(16, 20, 28, 235))
-                .stroke(Stroke::new(1.0, Color32::from_white_alpha(35)))
-                .corner_radius(egui::CornerRadius::same(15))
-                .inner_margin(egui::Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+    egui::Area::new(egui::Id::new("tablet_osnap_chips_area")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
+        egui::Frame::NONE
+            .fill(Color32::from_rgba_premultiplied(16, 20, 28, 235))
+            .stroke(Stroke::new(1.0, Color32::from_white_alpha(35)))
+            .corner_radius(egui::CornerRadius::same(15))
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
 
-                        let current_osmode = app.session.settings.osmode;
-                        let osnap_on = current_osmode & mode::OFF == 0 && current_osmode != 0;
+                    let current_osmode = app.session.settings.osmode;
+                    let osnap_on = current_osmode & mode::OFF == 0 && current_osmode != 0;
 
-                        let snap_chips = [
-                            ("🎯 END", mode::END, "ปลายเส้น (Endpoint)"),
-                            ("⌖ MID", mode::MID, "กึ่งกลาง (Midpoint)"),
-                            ("⊙ CEN", mode::CEN, "จุดศูนย์กลาง (Center)"),
-                            ("✕ INT", mode::INT, "จุดตัด (Intersection)"),
-                            ("⟂ PERP", mode::PER, "ตั้งฉาก (Perpendicular)"),
-                        ];
+                    let snap_chips = [
+                        ("🎯 END", mode::END, "ปลายเส้น (Endpoint)"),
+                        ("⌖ MID", mode::MID, "กึ่งกลาง (Midpoint)"),
+                        ("⊙ CEN", mode::CEN, "จุดศูนย์กลาง (Center)"),
+                        ("✕ INT", mode::INT, "จุดตัด (Intersection)"),
+                        ("⟂ PERP", mode::PER, "ตั้งฉาก (Perpendicular)"),
+                    ];
 
-                        for (label, bit, tip) in snap_chips {
-                            let is_active = osnap_on && (current_osmode & bit != 0);
-                            let chip = egui::Button::new(
-                                RichText::new(label)
-                                    .font(egui::FontId::proportional(11.5))
-                                    .strong()
-                                    .color(if is_active { Color32::from_rgb(220, 245, 255) } else { Color32::from_white_alpha(150) }),
-                            )
-                            .min_size(vec2(56.0, 28.0))
-                            .corner_radius(egui::CornerRadius::same(8))
-                            .fill(if is_active { Color32::from_rgb(0, 100, 200) } else { Color32::from_white_alpha(15) });
+                    for (label, bit, tip) in snap_chips {
+                        let is_active = osnap_on && (current_osmode & bit != 0);
+                        let chip = egui::Button::new(RichText::new(label).font(egui::FontId::proportional(11.5)).strong().color(if is_active {
+                            Color32::from_rgb(220, 245, 255)
+                        } else {
+                            Color32::from_white_alpha(150)
+                        }))
+                        .min_size(vec2(56.0, 28.0))
+                        .corner_radius(egui::CornerRadius::same(8))
+                        .fill(if is_active { Color32::from_rgb(0, 100, 200) } else { Color32::from_white_alpha(15) });
 
-                            if ui.add(chip).on_hover_text(format!("Osnap: {}\n(แตะเพื่อเปิด/ปิด)", tip)).clicked() {
-                                // Toggle bit and ensure Osnap is ON
-                                app.session.settings.osmode ^= bit;
-                                app.session.settings.osmode &= !mode::OFF;
-                                ui.ctx().request_repaint();
-                            }
+                        if ui.add(chip).on_hover_text(format!("Osnap: {}\n(แตะเพื่อเปิด/ปิด)", tip)).clicked() {
+                            // Toggle bit and ensure Osnap is ON
+                            app.session.settings.osmode ^= bit;
+                            app.session.settings.osmode &= !mode::OFF;
+                            ui.ctx().request_repaint();
                         }
+                    }
 
-                        // ORTHO Chip (Lock 90 degrees)
-                        let ortho_on = app.session.settings.orthomode;
-                        let ortho_chip = egui::Button::new(
-                            RichText::new("📐 ORTHO")
-                                .font(egui::FontId::proportional(11.5))
-                                .strong()
-                                .color(if ortho_on { Color32::WHITE } else { Color32::from_white_alpha(150) }),
-                        )
+                    // ORTHO Chip (Lock 90 degrees)
+                    let ortho_on = app.session.settings.orthomode;
+                    let ortho_chip =
+                        egui::Button::new(RichText::new("📐 ORTHO").font(egui::FontId::proportional(11.5)).strong().color(if ortho_on {
+                            Color32::WHITE
+                        } else {
+                            Color32::from_white_alpha(150)
+                        }))
                         .min_size(vec2(68.0, 28.0))
                         .corner_radius(egui::CornerRadius::same(8))
                         .fill(if ortho_on { Color32::from_rgb(0, 150, 90) } else { Color32::from_white_alpha(15) });
 
-                        if ui.add(ortho_chip).on_hover_text("Ortho Mode (ล็อคแกนมุมฉาก 90°)\n(แตะเพื่อเปิด/ปิด)").clicked() {
-                            app.session.settings.orthomode = !app.session.settings.orthomode;
-                            ui.ctx().request_repaint();
-                        }
-                    });
+                    if ui.add(ortho_chip).on_hover_text("Ortho Mode (ล็อคแกนมุมฉาก 90°)\n(แตะเพื่อเปิด/ปิด)").clicked()
+                    {
+                        app.session.settings.orthomode = !app.session.settings.orthomode;
+                        ui.ctx().request_repaint();
+                    }
                 });
-        });
+            });
+    });
 }
 
 fn tablet_tools_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -3691,34 +3581,31 @@ fn tablet_tools_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let pos = pos2(rect.left() + 64.0, rect.top() + 50.0);
     let h = (rect.height() - 70.0).max(300.0);
 
-    egui::Area::new(egui::Id::new("tablet_tools_drawer_area"))
-        .order(egui::Order::Tooltip)
-        .fixed_pos(pos)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_rgba_premultiplied(22, 26, 36, 250))
-                .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
-                .corner_radius(egui::CornerRadius::same(10))
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width(drawer_w);
-                    ui.set_height(h);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("เครื่องมือเขียนแบบ (Tool Sets)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
-                                    app.canvas.show_tablet_tools_drawer = false;
-                                }
-                            });
-                        });
-                        ui.separator();
-                        egui::ScrollArea::vertical().id_salt("tablet_tools_scroll").show(ui, |ui| {
-                            crate::palettes::toolsets(app, ui);
+    egui::Area::new(egui::Id::new("tablet_tools_drawer_area")).order(egui::Order::Tooltip).fixed_pos(pos).show(ui.ctx(), |ui| {
+        egui::Frame::NONE
+            .fill(Color32::from_rgba_premultiplied(22, 26, 36, 250))
+            .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
+            .corner_radius(egui::CornerRadius::same(10))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(drawer_w);
+                ui.set_height(h);
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("เครื่องมือเขียนแบบ (Tool Sets)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
+                                app.canvas.show_tablet_tools_drawer = false;
+                            }
                         });
                     });
+                    ui.separator();
+                    egui::ScrollArea::vertical().id_salt("tablet_tools_scroll").show(ui, |ui| {
+                        crate::palettes::toolsets(app, ui);
+                    });
                 });
-        });
+            });
+    });
 }
 
 fn tablet_layers_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -3727,34 +3614,31 @@ fn tablet_layers_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let pos = pos2(rect.right() - drawer_w - 12.0, rect.top() + 50.0);
     let h = (rect.height() - 70.0).max(300.0);
 
-    egui::Area::new(egui::Id::new("tablet_layers_drawer_area"))
-        .order(egui::Order::Tooltip)
-        .fixed_pos(pos)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_rgba_premultiplied(22, 26, 36, 250))
-                .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
-                .corner_radius(egui::CornerRadius::same(10))
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width(drawer_w);
-                    ui.set_height(h);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("จัดการเลเยอร์ (Layer Manager)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
-                                    app.canvas.show_tablet_layers_drawer = false;
-                                }
-                            });
-                        });
-                        ui.separator();
-                        egui::ScrollArea::vertical().id_salt("tablet_layers_scroll").show(ui, |ui| {
-                            crate::palettes::layers_section(app, ui);
+    egui::Area::new(egui::Id::new("tablet_layers_drawer_area")).order(egui::Order::Tooltip).fixed_pos(pos).show(ui.ctx(), |ui| {
+        egui::Frame::NONE
+            .fill(Color32::from_rgba_premultiplied(22, 26, 36, 250))
+            .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
+            .corner_radius(egui::CornerRadius::same(10))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(drawer_w);
+                ui.set_height(h);
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("จัดการเลเยอร์ (Layer Manager)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
+                                app.canvas.show_tablet_layers_drawer = false;
+                            }
                         });
                     });
+                    ui.separator();
+                    egui::ScrollArea::vertical().id_salt("tablet_layers_scroll").show(ui, |ui| {
+                        crate::palettes::layers_section(app, ui);
+                    });
                 });
-        });
+            });
+    });
 }
 
 fn tablet_props_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
@@ -3763,34 +3647,31 @@ fn tablet_props_drawer(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let pos = pos2(rect.right() - drawer_w - 12.0, rect.top() + 50.0);
     let h = (rect.height() - 70.0).max(300.0);
 
-    egui::Area::new(egui::Id::new("tablet_props_drawer_area"))
-        .order(egui::Order::Tooltip)
-        .fixed_pos(pos)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_rgba_premultiplied(22, 26, 36, 250))
-                .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
-                .corner_radius(egui::CornerRadius::same(10))
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width(drawer_w);
-                    ui.set_height(h);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("คุณสมบัติวัตถุ (Properties)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
-                                    app.canvas.show_tablet_props_drawer = false;
-                                }
-                            });
-                        });
-                        ui.separator();
-                        egui::ScrollArea::vertical().id_salt("tablet_props_scroll").show(ui, |ui| {
-                            crate::palettes::properties_section(app, ui);
+    egui::Area::new(egui::Id::new("tablet_props_drawer_area")).order(egui::Order::Tooltip).fixed_pos(pos).show(ui.ctx(), |ui| {
+        egui::Frame::NONE
+            .fill(Color32::from_rgba_premultiplied(22, 26, 36, 250))
+            .stroke(Stroke::new(1.0, Color32::from_white_alpha(40)))
+            .corner_radius(egui::CornerRadius::same(10))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(drawer_w);
+                ui.set_height(h);
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("คุณสมบัติวัตถุ (Properties)").font(egui::FontId::proportional(13.0)).strong().color(Color32::WHITE));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("✕").size(13.0).color(t.text_dim)).clicked() {
+                                app.canvas.show_tablet_props_drawer = false;
+                            }
                         });
                     });
+                    ui.separator();
+                    egui::ScrollArea::vertical().id_salt("tablet_props_scroll").show(ui, |ui| {
+                        crate::palettes::properties_section(app, ui);
+                    });
                 });
-        });
+            });
+    });
 }
 
 fn draw_viewcube(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
