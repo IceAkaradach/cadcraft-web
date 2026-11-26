@@ -42,6 +42,7 @@ pub mod orbit3d;
 pub mod palettes;
 pub mod parametric;
 pub mod plotstyles;
+pub mod point_choice;
 pub mod quick;
 pub mod shortcut_menus;
 pub mod theme;

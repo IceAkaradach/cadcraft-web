@@ -136,9 +136,14 @@ pub struct CanvasState {
     pub touch_nav_mode: TouchNavMode,
     /// Floating pen/touch drag dimension input popup state.
     pub pen_drag: Option<PenDragState>,
-    /// Touch: pause for the dimension keypad when the pen lifts, instead of placing the point
-    /// where it was let go.
-    pub pen_keypad_on_release: bool,
+    /// Touch: place the point where the pen lifts without offering the length keypad. Off by
+    /// default: the keypad opens after each stroke, but the next stroke or tap places the last
+    /// one as drawn, so it never has to be dismissed.
+    pub pen_place_on_release: bool,
+    /// Touch: the open "which point?" menu for a tapped object ([`crate::point_choice`]).
+    pub point_choice: Option<crate::point_choice::PointChoice>,
+    /// Touch: place taps directly, without the "which point?" menu.
+    pub point_menu_off: bool,
     /// Device experience mode (Phone, Tablet, Desktop).
     pub device_mode: DeviceMode,
     /// Whether to show the device mode selection modal.
@@ -1606,6 +1611,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // commands (MOVE, COPY…) keep measuring from their base point.
     let strokes_are_objects = app.session.running.as_ref().is_some_and(|r| PEN_CHAIN_COMMANDS.contains(&r.id.as_str()));
     if is_dragging_draw && let Some(hp) = hover_pos {
+        // A new stroke while the last one's keypad is still open: that one is placed as drawn.
+        if let Some(open) = app.canvas.pen_drag.take_if(|pd| pd.is_paused) {
+            commit_pen_drag(app, &open, PenCommit::AsDrawn);
+        }
+        app.canvas.point_choice = None;
         // The start of a stroke is decided once, when it begins, and kept while it moves.
         let (base, base_hit, needs_first_point) = match app.canvas.pen_drag.as_ref().filter(|pd| !pd.is_paused) {
             Some(pd) => (pd.base, pd.base_hit, pd.needs_first_point),
@@ -1652,7 +1662,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         && !is_multi_touching
         && let Some(state) = &mut app.canvas.pen_drag
     {
-        if app.canvas.pen_keypad_on_release || state.is_paused {
+        if !app.canvas.pen_place_on_release || state.is_paused {
             state.is_paused = true;
             if let Some(hp) = hover_pos {
                 state.screen_pos = hp;
@@ -1764,6 +1774,18 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         app.session.pending_window = None;
         app.canvas.drag_window = false;
     }
+    // A tap on the drawing while the keypad is open places that stroke as drawn, then counts
+    // as an ordinary tap.
+    if resp.clicked_by(egui::PointerButton::Primary)
+        && !is_multi_touching
+        && let Some(open) = app.canvas.pen_drag.take_if(|pd| pd.is_paused)
+    {
+        commit_pen_drag(app, &open, PenCommit::AsDrawn);
+    }
+    // Any other tap on the drawing closes an open "which point?" menu (it may open a new one).
+    if !point_prompt || (pressed_primary && inside && resp.clicked_by(egui::PointerButton::Primary)) {
+        app.canvas.point_choice = None;
+    }
     let pen_drag_paused = app.canvas.pen_drag.as_ref().is_some_and(|pd| pd.is_paused);
     let pressed_primary = pressed_primary && !picked && !hatch_dialog && !idle_dbl && !pen_drag_paused;
     // Clicks.
@@ -1783,23 +1805,31 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
             {
                 app.cmd.buffer.clear();
             }
-            // On a tablet a tapped LINE is one segment: its second tap ends the line, so the next
-            // tap starts a new one where the pen lands instead of joining the last end.
-            let tapped_line_end = allow_touch_keypad
-                && app.session.running.as_ref().is_some_and(|r| r.id == "line")
-                && app.session.current_prompt().and_then(|p| p.base).is_some();
-            // Preserve a snap's viewport origin for DIST, and its deferred curve where needed.
-            let result = match app.canvas.snap {
-                Some(hit) => app.session.input_snapped(hit),
-                None => app.session.input(Input::Point(p)),
-            };
-            match result {
-                Err(e) => app.session.echo(e.to_string()),
-                Ok(_) if tapped_line_end && app.session.running.as_ref().is_some_and(|r| r.id == "line") => {
-                    let _ = app.session.input(Input::Enter);
-                    app.start("line");
+            // On a touch device a tap on an object asks which of its points is meant.
+            let menu = (allow_touch_keypad
+                && !app.canvas.point_menu_off
+                && point_prompt
+                && resp.clicked_by(egui::PointerButton::Primary)
+                && app.session.running.as_ref().is_none_or(|r| r.id != "grip"))
+            .then(|| raw_world.and_then(|w| crate::point_choice::choices_at(app, w, &xf)))
+            .flatten();
+            if let (Some(options), Some(at)) = (menu, hover_pos) {
+                app.canvas.point_choice = Some(crate::point_choice::PointChoice { screen: at, options });
+            } else {
+                // Preserve a snap's viewport origin for DIST, and its deferred curve where needed.
+                // On a tablet the second tap of a LINE ends it (see `place_point`).
+                let input = match app.canvas.snap {
+                    Some(hit) => hit.input(),
+                    None => Input::Point(p),
+                };
+                match app.canvas.snap {
+                    Some(hit) if hit.viewport.is_some() => {
+                        if let Err(e) = app.session.input_snapped(hit) {
+                            app.session.echo(e.to_string());
+                        }
+                    }
+                    _ => crate::point_choice::place_point(app, input),
                 }
-                Ok(_) => {}
             }
         } else if let Some(g) = crate::dyngrips::at(app, &xf, hover_pos) {
             crate::dyngrips::click(app, g);
@@ -2153,6 +2183,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         viewport_navigation_bar(app, ui, rect);
     }
     pen_drag_overlay(app, ui, rect, &xf);
+    crate::point_choice::menu(app, ui, rect, &xf);
 
     // Platform-specific overlays and interactive tools
     match app.canvas.device_mode {
@@ -3021,6 +3052,7 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
                                 state.distance_input = format!("{:.1}", preset);
                                 let rad = state.angle_rad;
                                 state.current_point = state.base + Vec2::new(preset * rad.cos(), preset * rad.sin());
+                                state.is_first_digit = false;
                                 state.is_paused = true;
                             }
                         }
@@ -3191,7 +3223,9 @@ fn pen_drag_overlay(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, xf: &Xf) {
     }
 
     if confirm {
-        apply_pen_drag(app, &state);
+        // Nothing typed: place the stroke as drawn, keeping a snapped end exact.
+        let how = if state.is_first_digit { PenCommit::AsDrawn } else { PenCommit::Typed };
+        commit_pen_drag(app, &state, how);
         app.canvas.pen_drag = None;
         ui.ctx().request_repaint();
     } else if cancel {
@@ -3595,7 +3629,7 @@ fn tablet_pencil_palette(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     ui.separator();
 
                     // Keypad after each stroke (exact lengths) or place where the pen lifts.
-                    let keypad_on = app.canvas.pen_keypad_on_release;
+                    let keypad_on = !app.canvas.pen_place_on_release;
                     let keypad_btn = egui::Button::new(RichText::new("⌨").font(egui::FontId::proportional(15.0)).color(if keypad_on {
                         Color32::WHITE
                     } else {
@@ -3606,12 +3640,32 @@ fn tablet_pencil_palette(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     .stroke(if keypad_on { Stroke::new(1.2, Color32::from_rgb(255, 190, 0)) } else { Stroke::NONE })
                     .fill(if keypad_on { Color32::from_rgb(120, 80, 0) } else { Color32::from_white_alpha(15) });
                     let keypad_tip = if keypad_on {
-                        "ใส่ขนาดหลังลาก: เปิด — ยกปากกาแล้วพิมพ์ความยาว (Keypad after stroke: on)"
+                        "ใส่ขนาดหลังลาก: เปิด — ยกปากกาแล้วพิมพ์ความยาวได้ หรือลากเส้นต่อไปเลยก็ได้ (Keypad after stroke: on)"
                     } else {
                         "ใส่ขนาดหลังลาก: ปิด — ยกปากกาแล้ววางเส้นทันที (Keypad after stroke: off)"
                     };
                     if ui.add(keypad_btn).on_hover_text(keypad_tip).clicked() {
-                        app.canvas.pen_keypad_on_release = !keypad_on;
+                        app.canvas.pen_place_on_release = keypad_on;
+                    }
+
+                    // "Which point?" menu when a tap lands on an object.
+                    let menu_on = !app.canvas.point_menu_off;
+                    let menu_btn = egui::Button::new(RichText::new("◎").font(egui::FontId::proportional(15.0)).color(if menu_on {
+                        Color32::WHITE
+                    } else {
+                        t.text_dim
+                    }))
+                    .min_size(vec2(38.0, 34.0))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .stroke(if menu_on { Stroke::new(1.2, Color32::from_rgb(255, 190, 0)) } else { Stroke::NONE })
+                    .fill(if menu_on { Color32::from_rgb(120, 80, 0) } else { Color32::from_white_alpha(15) });
+                    let menu_tip = if menu_on {
+                        "เลือกจุดเมื่อแตะเส้น: เปิด — แตะเส้นแล้วเลือก START / MID / END / CEN (Point menu on tap: on)"
+                    } else {
+                        "เลือกจุดเมื่อแตะเส้น: ปิด — แตะแล้ววางจุดทันที (Point menu on tap: off)"
+                    };
+                    if ui.add(menu_btn).on_hover_text(menu_tip).clicked() {
+                        app.canvas.point_menu_off = menu_on;
                     }
 
                     // All Tools Drawer Toggle

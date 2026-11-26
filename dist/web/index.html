@@ -12,8 +12,8 @@
   <title>CADCraft</title>
   
 <script type="module">
-import init, * as bindings from './cadcraft-web-905eb7925c9b19d1.js';
-const wasm = await init({ module_or_path: './cadcraft-web-ba318ae3e484e792_bg.wasm' });
+import init, * as bindings from './cadcraft-web-e46e8cc60e2ba23c.js';
+const wasm = await init({ module_or_path: './cadcraft-web-c5f5fafb84832364_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -66,7 +66,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
       pointer-events: none;
     }
   </style>
-<link rel="modulepreload" href="./cadcraft-web-905eb7925c9b19d1.js" crossorigin="anonymous" integrity="sha384-GaHUOzDL8H7g43KtemJdqIYh3xqX0Xyg2biq0o2EUvQbp/950Xos3j4l3WY/pkVP"><link rel="preload" href="./cadcraft-web-ba318ae3e484e792_bg.wasm" crossorigin="anonymous" integrity="sha384-kytfomGrsecJw+1Oq7WRLuLIEi4oMwmmOFEWzi/Okg43QBlciZLiT50ccWGY0PcW" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./cadcraft-web-e46e8cc60e2ba23c.js" crossorigin="anonymous" integrity="sha384-dmBAT/KNbdp2OUG91rENuAJzOiYoMZjrQqQOVcmPI2/lrd63sS/fjZWmqnVKzQ/S"><link rel="preload" href="./cadcraft-web-c5f5fafb84832364_bg.wasm" crossorigin="anonymous" integrity="sha384-r0XuVHf26a/TrC4CVZpWDYhDECju3YvxtbCzJ4aQcLG6a8+KjBoeEHRhSdFC5h4i" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="cadcraft_canvas"></canvas>
   <div id="cadcraft_loading">Loading CADCraft&hellip;</div>
