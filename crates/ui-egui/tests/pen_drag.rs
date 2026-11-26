@@ -219,6 +219,22 @@ fn tablet_strokes_are_independent_lines() {
     assert!(!got[1].0.near(got[0].1, 0.5), "not joined to the previous end: {got:?}");
 }
 
+/// Tapping a LINE on a tablet: every two taps make one line, and the third tap starts a new
+/// line where it lands instead of continuing from the last end.
+#[test]
+fn tablet_taps_make_independent_lines() {
+    let mut h = harness(DeviceMode::Tablet);
+    h.state_mut().start("line");
+    h.run_steps(2);
+    for p in [Vec2::new(10.0, 10.0), Vec2::new(40.0, 10.0), Vec2::new(10.0, 30.0), Vec2::new(40.0, 30.0)] {
+        click(&mut h, p);
+    }
+    let got = lines(h.state());
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[1].0.near(Vec2::new(10.0, 30.0), 0.5) && got[1].1.near(Vec2::new(40.0, 30.0), 0.5), "{got:?}");
+    assert_eq!(h.state().session.running.as_ref().map(|r| r.id.as_str()), Some("line"));
+}
+
 /// With an object snap on, the user decides where a stroke attaches: both ends land exactly on
 /// the snapped points (here the ends of a line already in the drawing).
 #[test]

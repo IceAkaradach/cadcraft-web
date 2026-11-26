@@ -1783,13 +1783,23 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
             {
                 app.cmd.buffer.clear();
             }
+            // On a tablet a tapped LINE is one segment: its second tap ends the line, so the next
+            // tap starts a new one where the pen lands instead of joining the last end.
+            let tapped_line_end = allow_touch_keypad
+                && app.session.running.as_ref().is_some_and(|r| r.id == "line")
+                && app.session.current_prompt().and_then(|p| p.base).is_some();
             // Preserve a snap's viewport origin for DIST, and its deferred curve where needed.
             let result = match app.canvas.snap {
                 Some(hit) => app.session.input_snapped(hit),
                 None => app.session.input(Input::Point(p)),
             };
-            if let Err(e) = result {
-                app.session.echo(e.to_string());
+            match result {
+                Err(e) => app.session.echo(e.to_string()),
+                Ok(_) if tapped_line_end && app.session.running.as_ref().is_some_and(|r| r.id == "line") => {
+                    let _ = app.session.input(Input::Enter);
+                    app.start("line");
+                }
+                Ok(_) => {}
             }
         } else if let Some(g) = crate::dyngrips::at(app, &xf, hover_pos) {
             crate::dyngrips::click(app, g);
